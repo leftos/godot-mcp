@@ -865,7 +865,8 @@ public sealed class StopKilledGameTests : IAsyncDisposable
         Assert.False(game.HasExited, "the stand-in game ended before the stop");
 
         Task<object> stop = _sessions.StopFolderAsync(project, "server", cancellation);
-        await RegistryHarness.AdvanceUntilDoneAsync(_time, stop, cancellation);
+        // Once the kill is seen the fake time stands still, so the kill wait cannot run out while Windows ends the game.
+        await AdvanceUntilAsync(() => game.HasExited, stop);
         StopResult result = Assert.IsType<StopResult>(await stop.WaitAsync(RegistryHarness.HangGuard, cancellation));
 
         Assert.True(result.AlreadyExited);
@@ -891,7 +892,8 @@ public sealed class StopKilledGameTests : IAsyncDisposable
 
         // The bridge never answers the stop's ping, so the silent game counts as stuck and is killed at once.
         Task<StopResult> stop = _sessions.StopAsync("server", cancellation);
-        await RegistryHarness.AdvanceUntilDoneAsync(_time, stop, cancellation);
+        // Once the kill is seen the fake time stands still, so the kill wait cannot run out while Windows ends the game.
+        await AdvanceUntilAsync(() => game.HasExited, stop);
         StopResult result = await stop.WaitAsync(RegistryHarness.HangGuard, cancellation);
 
         Assert.True(result.Killed);
