@@ -49,8 +49,9 @@ internal static class RunKill
     /// Kills each of <paramref name="games"/> that still runs, with its tree, then waits for all of them, and for each of
     /// <paramref name="awaited"/>, which are never killed, together on one deadline of <see cref="Budget"/> started on
     /// <paramref name="clock"/> after the kills, as <see cref="KillAndWaitAsync"/> does. Each game is killed while its held
-    /// handle keeps its pid from being handed on, and waited for through a registered wait on that handle; the awaited processes
-    /// are waited for through registered waits on their own handles. The caller keeps every handle open through the wait.
+    /// handle keeps its pid from being handed on, and waited for through a registered wait on that handle; a game held with no
+    /// process object is not killed, only waited for through its handle; the awaited processes are waited for through registered
+    /// waits on their own handles. The caller keeps every handle open through the wait.
     /// </summary>
     /// <returns>
     /// The pids of the games still running as the deadline ends, and the warning that names them; the pids of
@@ -67,6 +68,11 @@ internal static class RunKill
     {
         foreach (HeldProcess game in games)
         {
+            if (game.Process is null)
+            {
+                Log.GameNotKilledAgain(logger, game.Id, projectDir);
+            }
+
             Kill(game.Process, logger, projectDir);
         }
 
@@ -98,15 +104,24 @@ internal static class RunKill
     /// not gone. The caller disposes the game returned.
     /// </summary>
     /// <returns>
-    /// The game; <see cref="UnprovenOpen.Gone"/> when no process has the pid (or the process list cannot be read), the one that
-    /// has it was created outside the window (another process took the pid), or it is gone; unopenable when a process has the
-    /// pid but its creation time cannot be read, there is no window to check it against, or its handle cannot be opened.
+    /// The game; <see cref="UnprovenOpen.Gone"/> when no process has the pid, the one that has it was created outside the window
+    /// (another process took the pid), or it is gone; unopenable when a process has the pid but the process list cannot be read,
+    /// its creation time cannot be read, there is no window to check it against, or its handle cannot be opened.
     /// </returns>
-    public static UnprovenOpen OpenIfStartedWithin(int pid, StartWindow? window, ILogger logger)
+    /// <param name="listed">
+    /// The process list lookup: <see cref="FromProcessList"/> unless given, as a unit test gives one to stand in for a process
+    /// list that cannot be read.
+    /// </param>
+    public static UnprovenOpen OpenIfStartedWithin(int pid, StartWindow? window, ILogger logger, Func<int, Process?>? listed = null)
     {
-        Process? opened = Listed(pid, logger);
+        (Process? opened, bool unreadable) = Listed(pid, logger, listed);
         try
         {
+            if (unreadable)
+            {
+                return new UnprovenOpen(null, Unopenable: true);
+            }
+
             if (opened is null)
             {
                 return UnprovenOpen.Gone;
@@ -143,7 +158,7 @@ internal static class RunKill
     /// </param>
     public static Process? OpenLeftoverIfStillRunning(int pid, DateTime started, ILogger logger, Func<int, DateTime, uint, HeldProcess?>? open = null)
     {
-        Process? opened = Listed(pid, logger);
+        Process? opened = Listed(pid, logger).Process;
         try
         {
             if (opened is null)
@@ -153,7 +168,7 @@ internal static class RunKill
 
             if (!Hold(opened, logger))
             {
-                return OpenUnheld(pid, started, logger, open ?? HeldProcess.Open);
+                return OpenUnheld(pid, started, logger, open ?? OpenWithList);
             }
 
             if (opened.StartTime == started && !opened.WaitForExit(0))
@@ -241,19 +256,19 @@ internal static class RunKill
     }
 
     /// <summary>
-    /// The process with <paramref name="pid"/>, as <see cref="FromProcessList"/> finds it; null when none has it, or, logged at
-    /// Debug, when the list cannot be read.
+    /// The process with <paramref name="pid"/>, as <see cref="FromProcessList"/> finds it, and whether the process list could
+    /// not be read, logged at Debug: no process listed with unreadable false means none has the pid.
     /// </summary>
-    private static Process? Listed(int pid, ILogger logger)
+    private static (Process? Process, bool Unreadable) Listed(int pid, ILogger logger, Func<int, Process?>? listed = null)
     {
         try
         {
-            return FromProcessList(pid);
+            return ((listed ?? FromProcessList)(pid), false);
         }
         catch (Exception e) when (e is InvalidOperationException or Win32Exception)
         {
             Log.StoppedProcessUnlisted(logger, e, pid);
-            return null;
+            return (null, true);
         }
     }
 
@@ -353,11 +368,10 @@ internal static class RunKill
         Kill(killed, logger, projectDir);
         using LoadDeadline deadline = clock.Start(Budget);
         Task<bool> killedGone = GoneAsync(killed, deadline);
-        // A registered wait per handle, so no pool thread is held per process past the deadline, or past the handles' disposal.
-        IReadOnlyList<int> stillRunning = await ProcessExit.WaitUntilGoneAsync(
-            [.. awaited.Select(process => (process.Id, process.SafeHandle))],
-            deadline
-        );
+        Task<IReadOnlyList<int>> awaitedWait = WaitForAwaitedAsync(awaited, deadline);
+        // Both are awaited to their end, a fault of either included, so no registered wait outlives this method or its handles.
+        await Task.WhenAll(killedGone, awaitedWait);
+        IReadOnlyList<int> stillRunning = await awaitedWait;
         if (await killedGone && stillRunning.Count == 0)
         {
             return new KilledGamesWait([], Warning: null);
@@ -368,6 +382,16 @@ internal static class RunKill
     }
 
     /// <summary>
+    /// Waits for each of <paramref name="awaited"/> through a registered wait on its handle until it is gone or
+    /// <paramref name="deadline"/> expires. Built as a task of its own so a throw while the handles are gathered, such as from a
+    /// process never started, faults this wait rather than ending the caller's before the killed process's wait.
+    /// </summary>
+    /// <returns>The pids of the processes still not gone when the deadline expired; empty when all are gone.</returns>
+    // A registered wait per handle, so no pool thread is held per process past the deadline, or past the handles' disposal.
+    private static async Task<IReadOnlyList<int>> WaitForAwaitedAsync(IReadOnlyList<Process> awaited, LoadDeadline deadline) =>
+        await ProcessExit.WaitUntilGoneAsync([.. awaited.Select(process => (process.Id, process.SafeHandle))], deadline);
+
+    /// <summary>
     /// Opens the game a stopped session recorded when it still runs, as <see cref="HeldProcess.Open"/> opens it with the rights a
     /// stop needs to kill and wait for it (<see cref="HeldProcess.GameRights"/>): the process with <paramref name="pid"/>, its
     /// handle held from before its creation time is read through it, whose creation time is <paramref name="started"/> and that
@@ -375,21 +399,15 @@ internal static class RunKill
     /// </summary>
     /// <returns>
     /// The held process; null when no process has the pid, its creation time differs (another process took the pid) or cannot be
-    /// read, or it is gone.
+    /// read, or it is gone. A process list that misses the pid or cannot be read leaves it held, with no
+    /// <see cref="HeldProcess.Process"/>: its handle still proves it present and waits for it.
     /// </returns>
     /// <exception cref="UnauthorizedAccessException">A process has the pid but refuses the open: it is not gone.</exception>
-    public static HeldProcess? OpenIfStillRunning(int pid, DateTime started)
-    {
-        try
-        {
-            return HeldProcess.Open(pid, started, HeldProcess.GameRights);
-        }
-        // Each of these says the recorded game is not there to wait for: the process list or the process cannot be read.
-        catch (Exception e) when (e is InvalidOperationException or Win32Exception)
-        {
-            return null;
-        }
-    }
+    public static HeldProcess? OpenIfStillRunning(int pid, DateTime started) =>
+        HeldProcess.Open(pid, started, HeldProcess.GameRights, FromProcessList);
+
+    /// <summary>Opens the process as <see cref="HeldProcess.Open"/> does, looking it up in the process list for its process.</summary>
+    private static HeldProcess? OpenWithList(int pid, DateTime started, uint rights) => HeldProcess.Open(pid, started, rights, FromProcessList);
 
     /// <summary>
     /// A leftover whose handle cannot be opened with full access, checked through <paramref name="open"/> as
@@ -410,11 +428,6 @@ internal static class RunKill
         }
     }
 
-    /// <summary>
-    /// The process with <paramref name="pid"/> from the list of processes Windows still holds; null when none has it. Not
-    /// <see cref="Process.GetProcessById(int)"/>, which turns down a killed process whose exit code is set while Windows has not
-    /// yet let it go: the very game a stop's kill wait outlived.
-    /// </summary>
     /// <summary>
     /// The image name of the process with <paramref name="pid"/>, as the process list gives it, without opening the process; null
     /// when none has the pid or the list cannot be read.
@@ -440,6 +453,11 @@ internal static class RunKill
     internal static bool HeldByAnotherImage(string? recorded, string? holding) =>
         recorded is not null && holding is not null && !string.Equals(recorded, holding, StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>
+    /// The process with <paramref name="pid"/> from the list of processes Windows still holds; null when none has it. Not
+    /// <see cref="Process.GetProcessById(int)"/>, which turns down a killed process whose exit code is set while Windows has not
+    /// yet let it go: the very game a stop's kill wait outlived.
+    /// </summary>
     internal static Process? FromProcessList(int pid)
     {
         Process? found = null;

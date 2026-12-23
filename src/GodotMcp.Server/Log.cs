@@ -145,6 +145,13 @@ internal static partial class Log
     [LoggerMessage(Level = LogLevel.Warning, Message = "Godot for {Project} was still running {Seconds} s after the kill.")]
     public static partial void StillRunningAfterKill(ILogger logger, string project, double seconds);
 
+    [LoggerMessage(
+        Level = LogLevel.Warning,
+        Message = "Godot (pid {Pid}) for {ProjectDir} was not killed again: the process list gave no process for it, though its open "
+            + "handle shows it still runs; the stop only waits for it"
+    )]
+    public static partial void GameNotKilledAgain(ILogger logger, int pid, string projectDir);
+
     [LoggerMessage(Level = LogLevel.Warning, Message = "The process session on {Project} ended: {Warning}")]
     public static partial void ProcessEndStillRunning(ILogger logger, string project, string warning);
 
@@ -184,10 +191,7 @@ internal static partial class Log
     )]
     public static partial void GameStartWindowUnreadable(ILogger logger, Exception exception, string project, int pid);
 
-    [LoggerMessage(
-        Level = LogLevel.Debug,
-        Message = "Listing processes to find process {Pid}, which a stopped session left, failed; it counts as gone."
-    )]
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Listing processes to find process {Pid}, which a stopped session left, failed.")]
     public static partial void StoppedProcessUnlisted(ILogger logger, Exception exception, int pid);
 
     [LoggerMessage(

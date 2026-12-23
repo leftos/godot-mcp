@@ -2,6 +2,16 @@
 
 What changed in each version of the godot-mcp server, newest first. The version is `VersionPrefix` in `Directory.Build.props`, and the build stamps the commit after a `+` (`0.3.1+<sha>`). Builds before 0.1.0 carry no version.
 
+## Unreleased
+
+### Fixed
+
+- A second `stop_project` no longer reports a killed game's folder free when Windows' process list misses the game or cannot be read.
+
+### For agents
+
+- `stop_project`: such a game stays in `gameStillRunning` or the could-not-be-opened warning until its handle shows it gone.
+
 ## 0.47.1 - 2026-11-23
 
 ### Fixed

@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Diagnostics;
 using GodotMcp.Server.Session;
 using GodotMcp.TestSupport;
@@ -283,6 +284,7 @@ public sealed class KillAndWaitTests
             Assert.NotNull(held);
             Assert.Equal(standIn.Id, held.Id);
             Assert.Equal(readApart, held.StartTime);
+            Assert.NotNull(held.Process);
             held.Process.Kill(entireProcessTree: true);
             Assert.True(standIn.WaitForExit(RegistryHarness.HangGuard), "the kill through the held process did not end the stand-in");
         }
@@ -343,7 +345,7 @@ public sealed class KillAndWaitTests
                 (pid, start, rights) =>
                 {
                     asked.Add(rights);
-                    return HeldProcess.Open(pid, start, rights);
+                    return HeldProcess.Open(pid, start, rights, RunKill.FromProcessList);
                 }
             );
             hold.Release();
@@ -427,4 +429,148 @@ public sealed class KillAndWaitTests
             RegistryHarness.EndStandInGame(standIn);
         }
     }
+
+    // Once the handle has proved the process present, its creation time matching and not signalled, a process list that does
+    // not list it leaves the process held, never counted gone.
+    [Fact]
+    public void AProvenGameMissingFromTheProcessListIsStillHeld()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "The stand-in is cmd.exe running ping -n, Windows' syntax.");
+        Process standIn = RegistryHarness.StartStandInGame();
+        try
+        {
+            using var held = HeldProcess.Open(standIn.Id, standIn.StartTime, HeldProcess.GameRights, _ => null);
+
+            Assert.NotNull(held);
+            Assert.Null(held.Process);
+            Assert.Equal(standIn.Id, held.Id);
+            Assert.Equal(standIn.StartTime, held.StartTime);
+        }
+        finally
+        {
+            RegistryHarness.EndStandInGame(standIn);
+        }
+    }
+
+    // A process list that cannot be read is no proof the process is gone: the handle still proves it present. .NET's own
+    // listing throws an InvalidOperationException carrying the Win32Exception; the seam given throws either.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AProvenGameIsHeldWhenTheProcessListCannotBeRead(bool chained)
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "The stand-in is cmd.exe running ping -n, Windows' syntax.");
+        Process standIn = RegistryHarness.StartStandInGame();
+        try
+        {
+            using var held = HeldProcess.Open(standIn.Id, standIn.StartTime, HeldProcess.GameRights, _ => throw UnreadableList(chained));
+
+            Assert.NotNull(held);
+            Assert.Null(held.Process);
+            Assert.Equal(standIn.Id, held.Id);
+            Assert.Equal(standIn.StartTime, held.StartTime);
+        }
+        finally
+        {
+            RegistryHarness.EndStandInGame(standIn);
+        }
+    }
+
+    // A game held with no process object is never killed, and is still waited for through its handle: it is reported still
+    // running until it is gone.
+    [Fact]
+    public async Task AProcesslessHeldGameIsWaitedForAndNotKilled()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "The stand-in is cmd.exe running ping -n, Windows' syntax.");
+        CancellationToken cancellation = TestContext.Current.CancellationToken;
+        FakeTimeProvider time = new();
+        using LoadClock clock = new(time, new NoLoadSource());
+        RecordingLogger logger = new();
+        Process standIn = RegistryHarness.StartStandInGame();
+        try
+        {
+            using var held = HeldProcess.Open(standIn.Id, standIn.StartTime, HeldProcess.GameRights, _ => null);
+            Assert.NotNull(held);
+
+            Task<KilledGamesWait> wait = RunKill.KillAndWaitAllAsync([held], [], clock, logger, Project);
+            await RegistryHarness.AdvanceUntilDoneAsync(time, wait, cancellation);
+            KilledGamesWait waited = await wait;
+            string notKilled =
+                $"Godot (pid {standIn.Id}) for {Project} was not killed again: the process list gave no process for it, "
+                + "though its open handle shows it still runs; the stop only waits for it";
+
+            Assert.Equal([standIn.Id], waited.StillRunning);
+            Assert.NotNull(waited.Warning);
+            Assert.Single(logger.Warnings, warning => warning == notKilled);
+            Assert.False(standIn.WaitForExit(0), "the processless game was killed");
+        }
+        finally
+        {
+            RegistryHarness.EndStandInGame(standIn);
+        }
+    }
+
+    // A process list that cannot be read leaves the process holding the pid unaccounted for, never gone: a Win32Exception or
+    // .NET's own InvalidOperationException carrying one.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnUnreadableProcessListIsUnopenableNotGone(bool chained)
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "The stand-in is cmd.exe running ping -n, Windows' syntax.");
+        DateTime before = DateTime.UtcNow.AddSeconds(-1);
+        Process standIn = RegistryHarness.StartStandInGame();
+        DateTime after = DateTime.UtcNow.AddSeconds(1);
+        try
+        {
+            UnprovenOpen opened = RunKill.OpenIfStartedWithin(
+                standIn.Id,
+                new StartWindow(before, after),
+                NullLogger.Instance,
+                _ => throw UnreadableList(chained)
+            );
+
+            Assert.Equal(new UnprovenOpen(null, Unopenable: true), opened);
+            Assert.False(standIn.WaitForExit(0), "the process the unreadable list left unaccounted for was ended");
+        }
+        finally
+        {
+            RegistryHarness.EndStandInGame(standIn);
+        }
+    }
+
+    // A wait that faults at once must not end the kill wait before the killed game's handle is done: the killed wait is
+    // awaited to its end whichever way the awaited process's wait ends.
+    [Fact]
+    public async Task KillAndWaitWithDoesNotEndBeforeItsKilledWaitWhenAnAwaitedProcessFaults()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "The exit is held through the Win32 debug API.");
+        CancellationToken cancellation = TestContext.Current.CancellationToken;
+        FakeTimeProvider time = new();
+        using LoadClock clock = new(time, new NoLoadSource());
+        Process killed = RegistryHarness.StartStandInGame();
+        Process unstarted = new();
+        try
+        {
+            using ExitHold hold = await ExitHold.AttachAsync(killed, RegistryHarness.HangGuard);
+            Task<KilledGamesWait> wait = RunKill.KillAndWaitWithAsync(killed, [unstarted], clock, NullLogger.Instance, Project);
+
+            Assert.False(wait.IsCompleted, "the wait ended before the killed game's handle was done");
+            await hold.Killed.WaitAsync(RegistryHarness.HangGuard, cancellation);
+            hold.Release();
+
+            await Assert.ThrowsAsync<InvalidOperationException>(() => wait.WaitAsync(RegistryHarness.HangGuard, cancellation));
+        }
+        finally
+        {
+            unstarted.Dispose();
+            RegistryHarness.EndStandInGame(killed);
+        }
+    }
+
+    /// <summary>
+    /// How a process listing fails: a <see cref="Win32Exception"/>, or the <see cref="InvalidOperationException"/> carrying one.
+    /// </summary>
+    private static Exception UnreadableList(bool chained) =>
+        chained ? new InvalidOperationException("The process list could not be read.", new Win32Exception()) : new Win32Exception();
 }

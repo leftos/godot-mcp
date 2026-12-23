@@ -32,8 +32,9 @@ internal sealed partial class HeldProcess : IDisposable
 
     private bool _handedOver;
 
-    private HeldProcess(Process process, SafeProcessHandle handle, DateTime startTime, bool ownsHandle)
+    private HeldProcess(int id, Process? process, SafeProcessHandle handle, DateTime startTime, bool ownsHandle)
     {
+        Id = id;
         Process = process;
         Handle = handle;
         StartTime = startTime;
@@ -42,14 +43,16 @@ internal sealed partial class HeldProcess : IDisposable
 
     /// <summary>
     /// The process. From <see cref="Open"/>, found by its pid while <see cref="Handle"/> keeps the pid its own, with no handle of
-    /// its own; from <see cref="Holding"/>, the process given, whose own handle is <see cref="Handle"/>.
+    /// its own; null when the process list did not list it or could not be read, though the handle still proves it present. From
+    /// <see cref="Holding"/>, the process given, whose own handle is <see cref="Handle"/>.
     /// </summary>
-    public Process Process { get; }
+    public Process? Process { get; }
 
     /// <summary>The handle that pins the process, through which its creation time was read and through which it is waited for.</summary>
     public SafeProcessHandle Handle { get; }
 
-    public int Id => Process.Id;
+    /// <summary>The pid opened, kept apart from <see cref="Process"/> so it is known when the list gave no process.</summary>
+    public int Id { get; }
 
     /// <summary>The creation time read through <see cref="Handle"/>, as <see cref="Process.StartTime"/> gives it, in local time.</summary>
     public DateTime StartTime { get; }
@@ -58,13 +61,16 @@ internal sealed partial class HeldProcess : IDisposable
     /// Opens the process with <paramref name="pid"/> with <paramref name="rights"/> and holds it when its creation time, read
     /// through the handle just opened, is <paramref name="started"/> and it is not gone (its handle is not signalled). A process
     /// killed whose exit code is set but which Windows has not yet let go of opens this way, though .NET's own open of it
-    /// (<see cref="Process.Handle"/>) refuses it, since it checks the exit code first. The caller disposes the process returned.
+    /// (<see cref="Process.Handle"/>) refuses it, since it checks the exit code first. The process is looked up by its pid through
+    /// <paramref name="listed"/> only to give <see cref="Process"/>: once the handle has proved it present, a lookup that lists
+    /// none or cannot be read (throwing <see cref="InvalidOperationException"/> or <see cref="Win32Exception"/>) still holds it,
+    /// with no <see cref="Process"/>. The caller disposes the process returned.
     /// </summary>
-    /// <returns>The held process; null when no process has the pid, its creation time differs or cannot be read, or it is gone.</returns>
+    /// <returns>
+    /// The held process; null when no process has the pid, its creation time differs or cannot be read, or it is gone.
+    /// </returns>
     /// <exception cref="UnauthorizedAccessException">A process has the pid but refuses the open: it is not gone.</exception>
-    /// <exception cref="InvalidOperationException">The list of processes cannot be read.</exception>
-    /// <exception cref="Win32Exception">The list of processes cannot be read.</exception>
-    public static HeldProcess? Open(int pid, DateTime started, uint rights)
+    public static HeldProcess? Open(int pid, DateTime started, uint rights, Func<int, Process?> listed)
     {
         SafeProcessHandle? handle = OpenProcess(rights, inheritHandle: false, pid);
         try
@@ -77,24 +83,36 @@ internal sealed partial class HeldProcess : IDisposable
                     : null;
             }
 
-            // Only once the handle holds the pid is the process looked up by it, so the one found is the one checked.
-            if (
-                CreationTime(handle) is not { } created
-                || created != started
-                || WaitForSingleObject(handle, 0) != WaitTimeout
-                || RunKill.FromProcessList(pid) is not { } process
-            )
+            if (CreationTime(handle) is not { } created || created != started || WaitForSingleObject(handle, 0) != WaitTimeout)
             {
                 return null;
             }
 
-            HeldProcess held = new(process, handle, created, ownsHandle: true);
+            // Only once the handle holds the pid is the process looked up by it, so the one found is the one checked.
+            HeldProcess held = new(pid, ListedProcess(pid, listed), handle, created, ownsHandle: true);
             handle = null;
             return held;
         }
         finally
         {
             handle?.Dispose();
+        }
+    }
+
+    /// <summary>
+    /// The process with <paramref name="pid"/> as <paramref name="listed"/> finds it; null when it lists none or cannot be read.
+    /// The handle already proved the process present, so the list only supplies its <see cref="Process"/>.
+    /// </summary>
+    private static Process? ListedProcess(int pid, Func<int, Process?> listed)
+    {
+        try
+        {
+            return listed(pid);
+        }
+        catch (Exception e) when (e is InvalidOperationException or Win32Exception)
+        {
+            // The list is only where the process object comes from: the handle still proves the process present.
+            return null;
         }
     }
 
@@ -126,17 +144,18 @@ internal sealed partial class HeldProcess : IDisposable
     public static HeldProcess Holding(Process process)
     {
         SafeProcessHandle handle = process.SafeHandle;
-        return new HeldProcess(process, handle, CreationTime(handle) ?? default, ownsHandle: false);
+        return new HeldProcess(process.Id, process, handle, CreationTime(handle) ?? default, ownsHandle: false);
     }
 
     /// <summary>
     /// Closes <see cref="Handle"/> and hands <see cref="Process"/> to the caller, which disposes it; disposing this then leaves
-    /// it alone. The pid is no longer held: what is done with the process after is by its pid.
+    /// it alone. The pid is no longer held: what is done with the process after is by its pid. Null when <see cref="Process"/>
+    /// is null.
     /// </summary>
     /// <exception cref="InvalidOperationException">
     /// This holds a process by its own handle (<see cref="Holding"/>), which closing would leave the process without.
     /// </exception>
-    public Process ReleaseHandle()
+    public Process? ReleaseHandle()
     {
         if (!_ownsHandle)
         {
@@ -153,7 +172,7 @@ internal sealed partial class HeldProcess : IDisposable
         Handle.Dispose();
         if (!_handedOver)
         {
-            Process.Dispose();
+            Process?.Dispose();
         }
     }
 
