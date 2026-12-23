@@ -87,7 +87,7 @@ public sealed class InstallationTests : IDisposable
 
         SessionException refused = Assert.Throws<SessionException>(() => Installation.FindGodot(missing, folder, ServerExe));
 
-        Assert.Equal($"GODOT_PATH is '{missing}', which does not exist. Point it at the Godot 4.7 console executable.", refused.Message);
+        Assert.Equal($"GODOT_PATH is '{missing}', which does not exist. Point it at a Godot 4.7 or 4.8 console executable.", refused.Message);
     }
 
     [Fact]
@@ -147,7 +147,7 @@ public sealed class InstallationTests : IDisposable
         SessionException refused = Assert.Throws<SessionException>(() => Installation.FindGodot(null, TempFolder("empty"), ServerExe));
 
         Assert.Equal(
-            "Godot was not found: GODOT_PATH is not set and no Godot*console*.exe is on PATH. Set GODOT_PATH to the Godot 4.7 "
+            "Godot was not found: GODOT_PATH is not set and no Godot*console*.exe is on PATH. Set GODOT_PATH to a Godot 4.7 or 4.8 "
                 + "console executable; with Claude Code, register this server with: claude mcp add godot -s local -e "
                 + $"GODOT_PATH=<path to the Godot console exe> -- \"{ServerExe}\"",
             refused.Message

@@ -5,7 +5,7 @@ description: Use when running, seeing, driving, inspecting or editing a Godot pr
 
 # Driving Godot through the godot MCP server
 
-The `godot` server (`mcp__godot__*`, source at github.com/leftos/godot-mcp) runs a Godot 4.7 project with a bridge injected, so you can see it, drive it, inspect it and edit its scenes.
+The `godot` server (`mcp__godot__*`, source at github.com/leftos/godot-mcp) runs a Godot 4.7.2 or 4.8 project with a bridge injected, so you can see it, drive it, inspect it and edit its scenes.
 
 This is the walkthrough; every tool's full arguments, edges and result are in the reference, `TOOLS.md` beside this file, which ships with the installed server and matches its version (online, for the latest unreleased state: https://github.com/leftos/godot-mcp/blob/main/docs/TOOLS.md). Read a tool's section there before its first use in a session when its edges matter (input, time, headless edits).
 
@@ -320,7 +320,7 @@ The scene tools take a `.xscn` (godot-xaml's format) wherever they take a `.tscn
 
 `create_scene`, `save_scene` (save-as), `add_node`, `delete_nodes`, `duplicate_node`, `move_node`, `attach_script`, `load_sprite`, `set_node_properties` (a Control's anchors need `layout_mode` 1 first; `:` paths as in `set_property`), `get_node_properties`, `get_node_signals`, `connect_signal`, `disconnect_signal` edit or read one scene, an edit leaving the rest of the `.tscn` as it was (a `warning` says when it could not).
 
-`save_scene` rewrites the whole file in 4.7 form.
+`save_scene` rewrites the whole file in the form of the server's Godot (4.8 writes an `Object(...)` value one property a line).
 
 A result's `uidFilesWritten` names `.uid` files written for scripts that had none, or for a new `.xscn`: commit them with the scene.
 
@@ -409,6 +409,9 @@ Prefer it for any change of more than one edit, then `validate`, then `preview_s
   On a directly registered server, or a front-registered one still busy, a call refused with "two godot-mcp installs cannot share a folder at once; run /mcp in the session on the older version" means another session's server, on the older version, holds the folder: tell the user to run `/mcp` in that session (the refusal names its pid), then retry; do not delete the folder's `override.cfg` by hand.
 
   An install that reports a session "still runs" an older version names a session the user should `/mcp`; until then that session talks to the older server while reading this newer skill, so a tool or option this skill names may be missing there.
+- **Godot 4.8.0 behaviours that are the engine's, not the tools'.** A button pressed while disabled fires `pressed` at the release if it is enabled in between, so the result's warning that the press set off none of its signals can then be wrong: assert on the game's own state.
+
+  A dialog's `title` reads `""` unless the game set it, though the window shows one, so a wait on `title` never meets: match the dialog by its node or its text.
 - **Quiet by default** (off-screen, silent, vsync off, capped at 60 fps): pass `options.quiet: false` only when the user wants to watch or play along, and `options.mute: true` beside it to watch without sound. `options.audible: true` keeps a quiet run off-screen but heard (refused with `mute: true`, `record` or `quiet: false`).
 - **A `--headless` game draws no frames**: `take_screenshot`, `save_screenshot`, the baseline tools, `capture_frames` and a stepped screenshot refuse it ("a headless game draws no frames…"), and a `wait_for` screenshot comes back as a `warning`. Read state with `get_game_state`, `get_ui_elements` or `run_script`, or run the scene windowed (`run_scratches` `options.windowed`). This holds for a `run_scratches` session and a headless game you attached.
 - **Real gamepads reach even a quiet game.** A connected pad's drifting stick can move GUI focus, and a focus move between a click's press and release drops the click. When clicks seem to vanish now and then, or a drive counts presses, launch with `options.shutOutRealGamepads: true`.

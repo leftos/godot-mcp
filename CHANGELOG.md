@@ -6,6 +6,7 @@ What changed in each version of the godot-mcp server, newest first. The version 
 
 ### Added
 
+- Godot 4.8 projects are supported beside 4.7.2 ones.
 - `run_scratches` can keep a run's step screenshots in a `.tmp` folder you name, out of the 20-run prune.
 
 ### Fixed

@@ -47,7 +47,8 @@ internal sealed class StartInfoProcess(Process process) : IRunProcess
             string fileName = Process.StartInfo.FileName;
             Process.Dispose();
             throw new SessionException(
-                $"Godot could not be started from {fileName}: {e.Message}. Set {Installation.GodotPathVariable} to the Godot 4.7 console executable.",
+                $"Godot could not be started from {fileName}: {e.Message}. Set {Installation.GodotPathVariable} to "
+                    + $"{Installation.SupportedConsoleBuild}.",
                 e
             );
         }

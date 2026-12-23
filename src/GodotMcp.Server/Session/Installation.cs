@@ -6,6 +6,9 @@ internal static class Installation
     public const string GodotPathVariable = "GODOT_PATH";
     public const string FfmpegPathVariable = "FFMPEG_PATH";
 
+    /// <summary>What a refusal tells the user to point GODOT_PATH at: a console build of a supported version.</summary>
+    internal const string SupportedConsoleBuild = "a Godot 4.7 or 4.8 console executable";
+
     /// <summary>The launcher's own path, which the installed launcher sets for the server it starts.</summary>
     public const string LauncherVariable = "GODOT_MCP_LAUNCHER";
     public const string SolutionFileName = "GodotMcp.slnx";
@@ -55,9 +58,7 @@ internal static class Installation
         {
             return File.Exists(configured)
                 ? configured
-                : throw new SessionException(
-                    $"{GodotPathVariable} is '{configured}', which does not exist. Point it at the Godot 4.7 console executable."
-                );
+                : throw new SessionException($"{GodotPathVariable} is '{configured}', which does not exist. Point it at {SupportedConsoleBuild}.");
         }
 
         foreach (string folder in PathFolders(path))
@@ -76,7 +77,7 @@ internal static class Installation
 
         throw new SessionException(
             $"Godot was not found: {GodotPathVariable} is not set and no {GodotConsolePattern} is on PATH. "
-                + $"Set {GodotPathVariable} to the Godot 4.7 console executable; with Claude Code, register this server with: "
+                + $"Set {GodotPathVariable} to {SupportedConsoleBuild}; with Claude Code, register this server with: "
                 + $"claude mcp add godot -s local -e {GodotPathVariable}=<path to the Godot console exe> -- \"{serverExe}\""
         );
     }

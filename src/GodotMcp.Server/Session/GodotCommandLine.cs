@@ -114,8 +114,9 @@ internal static partial class GodotCommandLine
     /// The window size the launch asks for, as <c>WIDTHxHEIGHT</c>: the engine arguments' --resolution, or, on a headless run
     /// without one, the size the project's project.godot lays the game out at (<see cref="ProjectWindowSize"/>). The headless
     /// display server drops the size it is given and the root window then clamps to 64x64 (4.7.2
-    /// <c>servers/display/display_server_headless.cpp</c> L38-41, <c>scene/main/scene_tree.cpp</c> L2069), so this variable is
-    /// all a headless run honors. Windows holds a window created larger than the desktop to the desktop's size (4.7.2
+    /// <c>servers/display/display_server_headless.cpp</c> L38-41, <c>scene/main/scene_tree.cpp</c> L2069; 4.8: the headless
+    /// display server keeps a size set after the start, <c>servers/display/display_server_headless.h</c> L121-122), so this
+    /// variable is all a headless run honors. Windows holds a window created larger than the desktop to the desktop's size (4.7.2
     /// <c>display_server_windows.cpp</c> <c>_create_window</c> L7175-7257), and a resize after start is not held
     /// (<c>window_set_size</c>'s <c>MoveWindow</c>, L2492-2520), so the bridge resizes the window to it once the game has started.
     /// </summary>

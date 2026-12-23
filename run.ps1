@@ -654,7 +654,7 @@ function Get-GodotPath {
     $configured = $env:GODOT_PATH
     if (-not [string]::IsNullOrWhiteSpace($configured)) {
         if (-not (Test-Path -LiteralPath $configured -PathType Leaf)) {
-            throw "GODOT_PATH is '$configured', which does not exist. Point it at the Godot 4.7 console executable."
+            throw "GODOT_PATH is '$configured', which does not exist. Point it at a Godot 4.7 or 4.8 console executable."
         }
         return $configured
     }
@@ -673,8 +673,8 @@ function Get-GodotPath {
         return ($found | Where-Object { $_.Name -ceq $names[-1] } | Select-Object -First 1).FullName
     }
     $exe = "$env:LOCALAPPDATA\godot-mcp\godot-mcp.exe"
-    $missing = "Godot was not found: GODOT_PATH is not set and no Godot*console*.exe is on PATH. Set GODOT_PATH to the " +
-    "Godot 4.7 console executable; with Claude Code, register this server with: claude mcp add godot -s local " +
+    $missing = "Godot was not found: GODOT_PATH is not set and no Godot*console*.exe is on PATH. Set GODOT_PATH to a Godot 4.7 " +
+    "or 4.8 console executable; with Claude Code, register this server with: claude mcp add godot -s local " +
     "-e GODOT_PATH=<path to the Godot console exe> -- `"$exe`""
     throw $missing
 }

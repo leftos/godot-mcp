@@ -167,7 +167,9 @@ For an agent driving a Godot project through this server: which tool fits a job,
 
   An edited node's header keeps its `unique_id` as it was (none in a scene that has none); only an added node gets one. The tool description says what a node that cannot be kept costs: "a node whose lines cannot be left out without changing how it loads is saved in Godot's pack form, and the warning names it".
 
-  An in-place `save_scene` writes the full form: use it to bring a file to 4.7's form on purpose; a `save_scene` save-as splices against the source like an edit.
+  An in-place `save_scene` writes the full form: use it to bring a file to the running Godot's full form on purpose; a `save_scene` save-as splices against the source like an edit.
+
+  4.8: the full form writes an `Object(...)` value one property a line, where 4.7.2 writes it on one (4.8 `core/variant/variant_parser.cpp` L2084-2109).
 
   No save adds a property line the source did not store for a node when the node loads the same without it (Godot's own pack writes `layout_mode = 0` on a Control subclass in position mode).
 
@@ -791,6 +793,10 @@ The launch goes ahead unchecked when the project file is not readable XML or can
   A listed path or text can still be ambiguous to an item target when a hidden or collapsed item shares it. A RichTextLabel's tooltip spans are not listed: finding them samples the label pixel by pixel, which `item` does on demand.
 - **Use:** before any click, to find a target by path or by the text it shows; `filter` keeps one engine class and its subclasses (`BaseButton`); `visibleOnly` (default true) skips hidden subtrees; `offset` and `limit` (1 to 500, default 100) page.
 - **Edges:** Controls only; `get_scene_tree` lists every node. An `AcceptDialog` (a `ConfirmationDialog` included) lists the buttons of its own button bar (OK, Cancel, and added ones such as "Reload from disk" in the editor's disk-changed dialog), so `{text}` targets and `wait_for {text}` reach them; no other Control's internal children (scroll bars, popups) are listed.
+
+  4.8: in 4.8.0 the `title` of an `AcceptDialog`, a `ConfirmationDialog` or a `FileDialog` reads `""` unless the game set it, though the window shows one (GH-105550; 4.8-stable `scene/gui/dialogs.cpp` L503, L534, `scene/main/window.cpp` L355-370).
+
+  So `inspect_node`, an expression or C#'s `Title` gives `""`, and a `wait_for` on the `title` property never meets the shown words. Match the dialog by its node (`exists`, or its `visible`), an `AcceptDialog`'s `dialog_text`, or a button's text.
 
 ### `preview_scene`
 
@@ -1448,6 +1454,10 @@ For a key gesture `frame` counts from the first key event, no `warning` is added
 Two things are missed: an emission inside the very dispatch that changed the hover, for the newly hovered nodes (for keys, the follow on `gui_focus_changed` catches the new owner's `focus_entered`), and anything off the chain (an autoload, a sibling screen), for which `watch` takes signal tracks around the call.
 
 A `warning` is added after any other when the pressed Control was a disabled `BaseButton` as the press was sent, not one the game's own handler disabled after it (`<path> is disabled, so the press set off none of its own signals`) or cannot process in a paused game (`the game is paused and <path> cannot process, so it received no input; resume, or step with frame_control`; its `fired` still lists `gui_focus_changed` and `focus_entered`).
+
+4.8: in 4.8.0 a `BaseButton` that is disabled at the press still takes it and reads `disabled` only at the release (godotengine/godot#126403; 4.8-stable `scene/gui/base_button.cpp` L60-120, L216-227, L246-294). One enabled in between fires `pressed` (a toggle flips), and `fired` can then list it beside the warning that says the press set off nothing.
+
+A `click` releases one frame after its press; a `drag` or a held `mouse_button` leaves the game longer to enable the button. Assert on the game's own state rather than on the warning.
 
 ### `click`
 
@@ -2493,7 +2503,9 @@ A host stops by itself after 5 minutes (wall time) with no call; at most 4 run p
 
 ### `save_scene`
 
-- **Does:** opens a scene and saves it again, in place or to `newPath` (save-as): `{scenePath, savedTo, uid}`. In place it writes Godot's full 4.7 form; a save-as keeps the source's text (its `ext_resource` ids, its tag lines) with the new file's own header. A `.xscn` is saved whole through its addon in place, and a save-as between `.xscn` files keeps the source's comments and keys; a save-as from `.xscn` to `.tscn` writes Godot's plain form, with no comments.
+- **Does:** opens a scene and saves it again, in place or to `newPath` (save-as): `{scenePath, savedTo, uid}`. In place it writes Godot's full form (4.8: an `Object(...)` value over several lines).
+
+  A save-as keeps the source's text (its `ext_resource` ids, its tag lines) with the new file's own header. A `.xscn` is saved whole through its addon in place, and a save-as between `.xscn` files keeps the source's comments and keys; a save-as from `.xscn` to `.tscn` writes Godot's plain form, with no comments.
 - **Use:** copying a scene to a new file (`newPath` ends `.tscn` or `.xscn`); `options {overwrite}` for an existing `newPath`.
 - **Edges:** a new file gets a new uid; saved over a file, the copy takes that file's uid.
 

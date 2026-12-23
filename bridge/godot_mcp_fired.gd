@@ -462,9 +462,11 @@ func _note_left(path: String) -> void:
 
 ## The warning a press explains its fired list with, whatever fired holds: the pressed node a
 ## disabled BaseButton when the press was sent, which ignores all input (scene/gui/base_button.cpp
-## L62 in 4.7.2), or, in a paused tree, one that cannot process, so it was sent neither the press
-## nor the release (scene/main/viewport.cpp L2002-2003, L2015-2040), though the press still grabbed
-## its focus (focus_entered, the root's gui_focus_changed). A node that cannot process for another
+## L62 in 4.7.2; 4.8: it takes the press and drops it at the release, so one enabled in between
+## still fires pressed, base_button.cpp L60-106, L216-227, L247-248), or, in a paused tree, one
+## that cannot process, so it was sent neither the press nor the release (scene/main/viewport.cpp
+## L2002-2003, L2015-2040), though the press still grabbed its focus (focus_entered, the root's
+## gui_focus_changed). A node that cannot process for another
 ## reason (PROCESS_MODE_DISABLED, a suspended tree, scene/main/node.cpp L907-928) gets no paused
 ## warning. "" when neither applies.
 func _warning() -> String:

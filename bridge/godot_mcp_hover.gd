@@ -40,8 +40,9 @@ var gestures: Node
 var targets: Node
 
 ## Whether the engine cancelled a tooltip (a ui_cancel press, a mouse button press, a gesture:
-## scene/main/viewport.cpp L2297-2299, L2011, L2246 in 4.7.2) and no motion that would let the
-## engine re-arm one has come since.
+## scene/main/viewport.cpp L2297-2299, L2011, L2246 in 4.7.2; 4.8: a ui_cancel press on a shown
+## tooltip keeps gui.tooltip_control, so the engine does not re-arm it (viewport.cpp L2318-2332)
+## and no motion that would let the engine re-arm one has come since.
 var _tooltip_cancelled: bool = false
 ## The Control hovered at the injected pointer on the first frame after that cancel, null until
 ## then.

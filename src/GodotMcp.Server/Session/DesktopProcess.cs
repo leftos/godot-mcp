@@ -449,7 +449,7 @@ internal sealed partial class DesktopProcess : IRunProcess
     private static SessionException Failure(string call, int error, string application) =>
         new(
             $"Godot could not be started from {application} on the hidden desktop: {call} failed with Win32 error {error} "
-                + $"({Marshal.GetPInvokeErrorMessage(error)}). Set {Installation.GodotPathVariable} to the Godot 4.7 console executable, "
+                + $"({Marshal.GetPInvokeErrorMessage(error)}). Set {Installation.GodotPathVariable} to {Installation.SupportedConsoleBuild}, "
                 + "or pass options.quiet false to start on the user's desktop."
         );
 

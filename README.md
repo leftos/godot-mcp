@@ -55,7 +55,7 @@ The full guide to every tool, with the edges that bite, is [docs/TOOLS.md](docs/
 ## Requirements
 
 - Windows 10 or 11 (the server is built for win-x64).
-- [Godot 4.7.2](https://godotengine.org/download), the console executable (`..._console.exe`); the .NET edition if your game uses C#.
+- [Godot 4.7.2 or 4.8](https://godotengine.org/download), the console executable (`..._console.exe`); the .NET edition if your game uses C#, whose major and minor version must match the project's `Godot.NET.Sdk` for an import or `run_editor` (either is refused otherwise).
 - The [.NET 10 runtime](https://dotnet.microsoft.com/download/dotnet/10.0); the installer offers to install it through winget when it is missing.
 - Optional: [ffmpeg](https://ffmpeg.org) 7.0 or later on `PATH` (`winget install Gyan.FFmpeg`), to cut recordings into clips (an older one cannot read the `dropIdle` filter scripts, so those clips fall back to `.avi` copies with the idle frames kept); real-time recordings need it.
 
@@ -71,7 +71,7 @@ Install the godot-mcp server for this project:
 1. Run this in PowerShell (it downloads the latest release into a version folder under %LOCALAPPDATA%\godot-mcp, behind a launcher exe that stays at the same path, installs the .NET 10 runtime through winget if it is missing, copies the godot-mcp and godot-agent-sweep skills into ~/.claude/skills, and brings the server's tools to every agent marked for them):
    & ([scriptblock]::Create((irm https://github.com/leftos/godot-mcp/releases/latest/download/install.ps1))) -InstallDotNet
    It must end with "install: server at ... (version ...)" and print a `claude mcp add` line.
-2. Run that `claude mcp add` line from this project's folder, with GODOT_PATH set to <path to Godot_v4.7.2-stable_win64_console.exe>.
+2. Run that `claude mcp add` line from this project's folder, with GODOT_PATH set to <path to your Godot console exe, such as Godot_v4.8-stable_win64_console.exe (4.7.2 or 4.8; the .NET build's name holds _mono)>.
 3. Tell me to restart Claude Code, then check that the `mcp__godot__*` tools are listed and load the godot-mcp skill before the first call.
 ```
 

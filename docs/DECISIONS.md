@@ -156,9 +156,9 @@ The user's two Godot projects (opening-hand and delve-the-dungeon, both C#, Godo
 15. **Scene-file splices, timed captures and stopping timed-out scripts** (user, 2026-09-28, each the recommended option of a ranked choice).
     - **A headless edit keeps what it did not touch** (#24).
 
-      Godot's saver has no flag that keeps a file's layout (`ResourceSaver.SaverFlags`), so an edit saves as today, then splices: every section the edit left alone keeps its original text byte for byte, and an added or changed node or resource takes Godot 4.7's form, except that a changed node keeps its own header's `unique_id` state (none when it had none, its original value when it had one); only an added node takes Godot's drawn `unique_id`.
+      Godot's saver has no flag that keeps a file's layout (`ResourceSaver.SaverFlags`), so an edit saves as today, then splices: every section the edit left alone keeps its original text byte for byte, and an added or changed node or resource takes the saving Godot's form, except that a changed node keeps its own header's `unique_id` state (none when it had none, its original value when it had one); only an added node takes Godot's drawn `unique_id`.
 
-      Changed sections are found by comparing sections, ignoring `unique_id` and the saver's id renumbering, rather than by each op reporting what it touched, so an op cannot drop an edit by forgetting to report it. `save_scene` stays a full re-save, the explicit way to bring a file to 4.7's form. A section the splice cannot map falls back to the full save with a `warning`.
+      Changed sections are found by comparing sections, ignoring `unique_id` and the saver's id renumbering, rather than by each op reporting what it touched, so an op cannot drop an edit by forgetting to report it. `save_scene` stays a full re-save, the explicit way to bring a file to the running Godot's full form (4.8 writes an `Object(...)` value one property a line). A section the splice cannot map falls back to the full save with a `warning`.
 
       Keeping a changed node's id state reverses an earlier ruling that let it take the drawn id because the editor's next save adds one anyway: a property edit in a scene with no ids then showed a stray header change that agents reverted by hand (GMCP-88). Ruled out: a splicing `save_scene` (no tool would upgrade a file).
     - **`capture_frames`** (#25). A new tool takes `at` (a list of seconds) or `{every, for}`, counted in game time from the call's start (the sum of scaled frame delta, so it follows timers under `Engine.time_scale`); the bridge grabs in-process with no round trips; a late frame is taken and its lateness reported; at most 1000 frames and 120 s; stamped files in the screenshots folder, `path_only` by default; a paused game is refused as `monitor_property` refuses it.
@@ -556,7 +556,7 @@ The user's two Godot projects (opening-hand and delve-the-dungeon, both C#, Godo
       `play()` appends a new playback and past `max_polyphony` stops the oldest silently (`scene/audio/audio_stream_player_internal.cpp` L140-179); `finished` fires once per process call that removed voices, and not on `stop()` (L66-85); the tree's pause pauses a player that cannot process (L118-136). `Engine.time_scale` does not change audio speed (`AudioServer.xml` L389-391).
 
       A gdtest cannot play a real tone: tests run in `_initialize`, before the root is in the tree (`scene/main/scene_tree.cpp` L586-591), so the bridge's audio gdtests use stub players and the itests play real tones.
-30. **A patched Godot only when stock cannot meet a need.** Each need is solved on stock 4.7.2 first; a need stock cannot meet gets a small patch sent upstream as a PR and carried only until it merges; a patches repository and a rebuild pipeline come only if upstream will not take a patch.
+30. **A patched Godot only when stock cannot meet a need.** Each need is solved on stock Godot (4.7.2 and 4.8) first; a need stock cannot meet gets a small patch sent upstream as a PR and carried only until it merges; a patches repository and a rebuild pipeline come only if upstream will not take a patch.
 
     No need qualifies today. Such a pipeline has two questions to answer first: how the C# projects resolve the patched build's GodotSharp packages without a change to a tracked file, and how a patched engine is tested against games shipped on stock export templates.
 31. **Render diagnosis is documentation, not a tool** (GMCP-20, the recommended option; the design is archived in [plans/archive/render-diagnosis.md](./plans/archive/render-diagnosis.md), and the whole ruled design in [plans/archive/step-until-render.md](./plans/archive/step-until-render.md) section 3.6).
@@ -1008,6 +1008,10 @@ The user's two Godot projects (opening-hand and delve-the-dungeon, both C#, Godo
     - **The engine fact:** Godot's C# editor plugin, loaded by every import and editor open, sets the project's Sdk whenever it is not exactly the editor's own, and replaces a project file with no Sdk attribute whole (`modules/mono/editor/GodotTools/GodotTools.ProjectEditor/ProjectUtils.cs`, `UpgradeProjectIfNeeded`, the same in 4.7.2 and 4.8). A game start and a headless `--script` run never do it, so they are not judged.
     - **Both directions:** an older server Godot rewrites a newer project's tracked file as surely as a newer one rewrites an older one.
     - **Let through:** a different patch version, and a same-minor project whose target framework Godot would raise. `engineArgs` that open the editor are the caller's own request.
+62. **Godot 4.7.2 and 4.8 are both supported** (GMCP-677; an orchestrator decision, not an owner ruling). They are the two builds that are tested.
+    - **Citations:** engine behaviour stays cited from 4.7.2, with a "4.8:" note only where 4.8 behaves differently.
+    - **What tests each:** the gate runs 4.7.2 (`.gate/toolchain.toml`); 4.8 runs through `run.ps1`'s `-Engine` and CI's `gdtest on Godot 4.8` job.
+    - **No version check at launch:** no launch warns about or refuses another version. Only the C# helper refuses a minor it does not name (`SupportedGodotSharp`).
 
 ## Wire
 
