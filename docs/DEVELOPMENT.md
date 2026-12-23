@@ -65,7 +65,7 @@ The outer log's name then carries the version: `.tmp/gdtest-gate-<version>.log`,
 
 The gate routes `gdtest -Engine` only while the PC's `%LOCALAPPDATA%\gate\remote.json` lists `pwsh -NoProfile -File run.ps1 gdtest` under `repos` (`gate remote add repos godot-mcp 'pwsh -NoProfile -File run.ps1 gdtest'`), else it refuses the run with `nothing routes it`.
 
-Both engines share a worktree's folder on the builder, so use a worktree per engine to keep `.godot` and the group logs apart. The C# integration groups do not pass on 4.8 yet, because the CsProbe fixture still names `Godot.NET.Sdk` 4.7.2.
+Both engines share a worktree's folder on the builder, so use a worktree per engine to keep `.godot` and the group logs apart. A CsProbe copy follows the engine: `EngineSdk.Adjust` (`tests/GodotMcp.TestSupport`) gives its csproj the `Godot.NET.Sdk` version and framework that engine writes, while the checked-in fixture stays on 4.7.2.
 
 | Command | What it runs | Ceiling | Measured |
 |---|---|---|---|
