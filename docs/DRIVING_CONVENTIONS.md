@@ -13,11 +13,11 @@ No rulebook section is declined whole; the rules left out are those about postin
 ### Run from an installed, versioned release copy and link the skill from it
 <!-- rule: run-server-from-copy -->
 
-Client repos register the installed exe (`%LOCALAPPDATA%\godot-mcp\godot-mcp.exe`), never a build folder, and a landing never installs: only a cut release runs `install`, so every driven project runs a released build. The registered exe is a stable launcher that starts the current version's server from a version folder of its own, so an install adds a version folder and stops no running server: each session keeps the version it started with, and the installer prints one line per session still on an older version, naming its Claude session and project, so the user can `/mcp` reconnect it.
+Client repos register the installed exe (`%LOCALAPPDATA%\godot-mcp\godot-mcp.exe`), never a build folder, and a landing never installs: only a cut release runs `install`, so every driven project runs a released build. The registered exe is a stable launcher that starts the current version's server from a version folder of its own, so an install adds a version folder and stops no running server: each session keeps the version it started with, and the installer prints one line per session still on an older version, naming its Claude session and project, so the user can `/mcp` reconnect it. The launcher never builds or installs. In another project a front watches the pointer file and moves each open session to the new version by itself, re-attaching its driven apps; here the reconnect is the user's.
 
 The agent-facing skill is a junction into the install folder, never into the checkout, so the skill an agent reads matches the installed server (before 0.12.0 a checkout junction documented tools the installed server lacked). Between an install and the `/mcp` of a session, that session reads the new skill while talking to the older server; this is accepted, and the installer's list of older sessions is the remedy. Every build stamps `X.Y.Z+<sha>` and returns it as `version` in every launch and attach result, so a friction issue names the build that actually ran rather than whatever the version file says was last installed.
 
-The same rule holds for code loaded into the driven app: the in-app C# helper is loaded from a content-hash copy under `%LOCALAPPDATA%\godot-mcp-cache\dotnet\<hash>\`, because a running app holds the DLLs it loaded until it exits; never point the app at build output.
+The same rule holds for code loaded into the driven app: the in-app C# helper is loaded from a content-hash copy under `%LOCALAPPDATA%\godot-mcp-cache\dotnet\<hash>\`, because a running app holds the DLLs it loaded until it exits; never point the app at build output. (Another project keeps one fixed copy instead, and refuses a launch while any instance of the app runs.)
 Source: CLAUDE.md:45, docs/DEVELOPMENT.md:34, docs/DEVELOPMENT.md:67, docs/DEVELOPMENT.md:77, docs/ARCHITECTURE.md:89, CHANGELOG.md:76, CHANGELOG.md:320, ~/.claude/skills/godot-mcp/SKILL.md:84-87. Seen: skill/server mismatch fixed in 0.12.0; locked-exe install failure documented as a footgun.
 
 ### Keep stdout for the protocol and the MCP pipe away from child processes
@@ -35,7 +35,7 @@ Source: CLAUDE.md:29, src/GodotMcp.Server/Program.cs:26, src/GodotMcp.Server/Ses
 
 Every tool binds with options that refuse an unmapped key, and a call-tool filter turns any binding failure into a message naming the argument path, the kind it takes and the value given (`run_project has no argument 'optoins'; it takes: …`, `options.prepare takes a string, not true.`). Only an `McpException`'s message reaches the client; any other exception becomes "An error occurred invoking '<tool>'", which is what agents saw before 0.5.1, so tools rethrow session errors as `McpException`.
 
-Refusals carry the next step: a missing node names the base it was read from, the deepest node that exists and up to 10 of its children; a text target that matches nothing lists up to five near misses; a covered target names the cover and both rects; a call without a session among several lists the live names; a missing prerequisite names the command that clears it (a recording cut without ffmpeg says `winget install Gyan.FFmpeg`, a red build refuses the launch with the parsed compiler errors).
+Refusals carry the next step: a missing node names the base it was read from, the deepest node that exists and up to 10 of its children; a text target that matches nothing lists up to five near misses; a covered target names the cover and both rects; a call without a session among several lists the live names; a missing prerequisite names the command that clears it (a recording cut without ffmpeg says `winget install Gyan.FFmpeg`, a red build refuses the launch with the parsed compiler errors). A launcher with nothing installed names the install command the same way; `GodotMcp.Launcher` names only the missing pointer or server file so far.
 
 A refused call ran nothing, so the agent fixes the call instead of debugging the app.
 Source: docs/TOOLS.md:48, docs/TOOLS.md:55, docs/ARCHITECTURE.md:44, docs/DEVELOPMENT.md:79, src/GodotMcp.Server/Tools/ArgumentErrors.cs:15, src/GodotMcp.Server/Session/RecordingCut.cs:18-20, CHANGELOG.md:208, CHANGELOG.md:212, CHANGELOG.md:284. Seen: bare "An error occurred" replies before 0.5.1.
@@ -145,11 +145,11 @@ Source: src/GodotMcp.Server/Session/GodotCommandLine.cs:293-317, src/GodotMcp.Se
 ### Launch isolated and in the background, start driving when the bridge answers, and close what you opened
 <!-- rule: launch-isolated-lifecycle -->
 
-Point the game's data folder at a scratch folder, so the developer's saves, settings and logs under `user://` stay untouched; a game that reads its settings only at startup gets what the session needs written into the scratch folder before the launch. This is not built yet: a launch's `override.cfg` sets the autoload, the gamepad shut-out and the quiet display settings, and nothing moves `user://`.
+Point the game's data folder at a scratch folder, so the developer's saves, settings and logs under `user://` stay untouched; a game that reads its settings only at startup gets what the session needs written into the scratch folder before the launch. `run_project`'s `userData` does it: `"scratch"`, or `{"seed": "<folder>"}` for a scratch folder that starts with a copy of the project's own. The default is the real `user://`, so the agent asks for the scratch one; in another project the caller must name the folder and there is no default.
 
 The rest holds: the game is ready when the bridge says hello, not when the process starts (`run_project` returns once it connects); the agent starts the game itself, quiet and in the background, and stops it when finished; a game the user started is joined through arming and left running at detach.
 
-Being able to launch and attach is what turns a "the human runs the game" step in a plan into an agent-run check. A server's relative defaults resolve against its own checkout, so a worktree session passes absolute paths (in another project screenshots had landed in the main checkout and the wrong build was launched). An agent tool shell's working folder can reset to the main checkout between calls, so a launch from the shell (`pwsh run.ps1 drive`) names its tree explicitly, never the shell's folder (measured in another project).
+Being able to launch and attach is what turns a "the human runs the game" step in a plan into an agent-run check. A server resolves a relative path against its own working folder, so its launch and log tools take only absolute paths and refuse a relative one, rather than trusting a worktree session to pass them (in another project screenshots had landed in the main checkout and the wrong build was launched). A relative `projectPath` is still accepted here, so a worktree session passes an absolute one. An agent tool shell's working folder can reset to the main checkout between calls, so a launch from the shell (`pwsh run.ps1 drive`) names its tree explicitly, never the shell's folder (measured in another project).
 
 Another project hit two stop traps on Windows that do not reach a Godot game here: .NET's `CloseMainWindow()` cannot find a hidden window, and a window-state plugin that saves the visible flag makes the next launch start hidden. `stop_project` asks the bridge to quit and kills the game when it outlives its grace, ending the console wrapper's job with it, and Godot keeps no window state.
 Source: src/GodotMcp.Server/Session/OverrideFile.cs:129-138, src/GodotMcp.Server/Session/GodotCommandLine.cs:316-353, docs/TOOLS.md:66-68, docs/TOOLS.md:81-89. Seen: 0 here (seeded from towercab-3d, yaat).
@@ -231,11 +231,13 @@ Source: docs/DECISIONS.md:9, CLAUDE.md:31, docs/TOOLS.md:51, docs/DEVELOPMENT.md
 ### Resolve the target and check what the press will hit before pressing anything
 <!-- rule: refuse-before-pressing -->
 
-An element target is checked before any event: a hidden node, one being freed, or a bare name several nodes share is refused. After the aim motion, the control the app itself hovers at that point must be the target or its child, or the press is not sent and the error names what covers it with both rects (a tooltip over the centre counts; a centre outside the viewport is refused as off-screen, not covered).
+An element target is checked before any event: a hidden node, one being freed, or a bare name several nodes share is refused. After the aim motion, the control the app itself hovers at that point must be the target or its child, or the press is not sent and the error names what covers it with both rects (an overlay popup or a tooltip over the centre counts; a centre outside the viewport is refused as off-screen, not covered).
 
 A text target matches the exact shown text, trimmed and case-sensitive, with no substring fallback ("Play" would press "Play Again" on the wrong screen); several matches are refused with their rects rather than taking the first, since tree order is not screen order.
 
 Results say what was really hit (`pressedOn`, `releasedOn`, `guiDragStarted`, `dropAccepted`), the first thing to read when a click seems to do nothing. Never reach a tab, row or menu entry by setting its state and emitting its signal: that skips the input a player makes; even popup-menu items, which expose no rect, are found by real pointer motions. A showing tooltip is closed before a press, or the tooltip, removed a frame late, is what the press reports hitting.
+
+Other projects also refuse a press on a disabled control. Here a disabled popup item is refused, and a disabled button is pressed as a player could press it, with a `warning` that it set off none of its signals. A press aimed at a bare point names no target to compare, so `pressedOn` says what it hit.
 Source: docs/DECISIONS.md:83-87, docs/TOOLS.md:152, docs/ARCHITECTURE.md:39, ~/.claude/skills/godot-mcp/SKILL.md:43, ~/.claude/skills/godot-mcp/SKILL.md:63, CHANGELOG.md:26-27, CHANGELOG.md:307. Seen: 0.1.2 (hidden or covered targets pressed silently) and 0.14.0 (off-screen read as covered) fixes.
 
 ### Judge an action by its effect: read what was hit and read values back
@@ -277,7 +279,7 @@ Source: src/GodotMcp.Server/Tools/RuntimeTools.CSharp.GameTools.cs:18-19, src/Go
 ### Force rare conditions through a dev-only command, and know what it replaces
 <!-- rule: force-conditions-dev-panel -->
 
-Do not wait for a rare real condition (a failure, a late state, a random event) to test what renders it: the game marks a dev-only command that forces it (its `GodotMcpToolAttribute`), and the agent calls it by name. Know what that command replaces: in another project a weather panel's Apply replaced all weather, clouds included, so a run that applied rain over an existing overcast lost the clouds.
+Do not wait for a rare real condition (a failure, a late state, a random event) to test what renders it: the game marks a dev-only command that forces it (its `GodotMcpToolAttribute`), and the agent calls it by name. A dev-only switch the game reads at startup turns on behaviour the normal build hides, passed for one launch through `run_project`'s `options.env` or `userArgs`. Know what that command replaces: in another project a weather panel's Apply replaced all weather, clouds included, so a run that applied rain over an existing overcast lost the clouds.
 Source: src/GodotMcp.Dotnet.Core/ToolMark.cs:12, docs/TOOLS.md:311-322. Seen: 0 here (seeded from towercab-3d).
 
 ### Know what a capture leaves out, and capture from inside the app where you can
@@ -316,6 +318,8 @@ Source: no FileDialog handling anywhere in bridge/ or src/ (searched); bridge/go
 <!-- rule: name-out-of-reach-ui -->
 
 The bridge reaches only what the engine draws and routes input to. Name each surface it cannot reach, and refuse it as such rather than failing obscurely: a native menu is refused as "an OS window of its own" with the settings that would embed it, and a world node in a native window is refused since input reaches only the root and its embedded windows. A refusal is a named error returned before any input is sent, never a half-sent gesture (the bridge's reach checks run before the first event). Where the refused surface still has a working route, the refusal names it: the native-menu refusal names the settings that keep a popup embedded (`gui_embed_subwindows` on, `force_native` off), where the bridge can reach it.
+
+The bridge's own gaps are named the same way, each with its route: a setting it cannot change within one run (relaunch with it set through `run_project`'s options or `godot-mcp.json`), and a value its queries do not report (read it from a screenshot or the game's output).
 
 Where the game can avoid opening a native surface while driven, it does, and a tool answers in its place: a native file dialog takes a path the agent queued instead of opening.
 
