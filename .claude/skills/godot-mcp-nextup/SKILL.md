@@ -26,6 +26,15 @@ linear: godot-mcp
 - A design for open work stays in `docs/plans/<name>.md`, linked from its issue. Once its last step lands, its rulings go into `docs/DECISIONS.md` and the file moves to `docs/plans/archive/`.
 - Pre-loop hook: **trade driving lessons with the other projects.** Run the user-level `conventions-sync` skill once with `--stack driving`, before the queue is read. When it changed anything, `docs/DRIVING_CONVENTIONS.md` and `docs/.conventions-sync-driving.json` land on main as their own `docs:` commit, staged by name, before the first worktree is cut; the skill commits its side of `~/.claude` itself.
 
+## Inbox watch
+
+Every `nextup` session here also runs the `monitor-inbox` skill, so a request or issue that arrives mid-session is worked in it, not left for the next one. Load it once section 0 is done and arm its watch before the first dispatch; its rules hold for the whole session, with these differences:
+
+- **An arrival joins the slice.** It is booked and placed as "Plan and tracker" above says, then takes the next free slot, urgent ones first, ahead of the queue's next item. Independence and the concurrency ceiling still apply, and no running item is stopped for it.
+- **The watch is not work in flight.** It never holds a refill, a landing or the checkpoint.
+- **The watch outlives the checkpoint.** After the closing message it stays armed, so a request that arrives before the `/clear` is worked in this session. Ship when its quiet line fires, as `monitor-inbox` says, if the checkpoint has not already.
+- **The checkpoint handoff is the only handoff.** From 600K of context take no new request, stop re-arming the watch and write the checkpoint handoff, never `/handoff monitor-inbox`; what arrives after that stays unread for the next session, whose section 0 reads it.
+
 ## Gates
 
 Each runs through `run.ps1`, which wraps it in `gate run` through `tools/gate.ps1` and writes `.tmp/<command>.log`: `pwsh run.ps1 build` (warnings are errors), `pwsh run.ps1 test` (unit), `pwsh run.ps1 gdtest` (headless GDScript tests), `pwsh run.ps1 pytest` (for a change under `tools/`), `pwsh run.ps1 format-check`, and `pwsh run.ps1 itest -Since origin/main` for a landing (the full `pwsh run.ps1 itest` at a release).
