@@ -217,9 +217,15 @@ internal static partial class Log
 
     [LoggerMessage(
         Level = LogLevel.Debug,
-        Message = "Opening process {Pid}, which a stopped session's game left, to wait for it failed; it is reported still running."
+        Message = "Opening process {Pid}, which a stopped session's game left, was refused; it is reported as one the stop could not wait for."
     )]
-    public static partial void StoppedProcessUnwaitable(ILogger logger, Exception exception, int pid);
+    public static partial void StoppedLeftoverOpenRefused(ILogger logger, Exception exception, int pid);
+
+    [LoggerMessage(
+        Level = LogLevel.Debug,
+        Message = "Opening process {Pid}, which a stopped session's game left, was refused, and another program holds the pid; it counts as gone."
+    )]
+    public static partial void StoppedLeftoverPidTaken(ILogger logger, Exception exception, int pid);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Listing processes with {Call} failed with Win32 error {Error}; leftRunning may be incomplete.")]
     public static partial void ProcessListFailed(ILogger logger, string call, int error);

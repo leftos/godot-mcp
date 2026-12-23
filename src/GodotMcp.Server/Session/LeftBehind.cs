@@ -211,14 +211,18 @@ internal static partial class LeftBehind
         }
         catch (UnauthorizedAccessException)
         {
-            // The process list names an image without its ".exe", as Process.ProcessName does; the listing names it with it.
-            return RunKill.ListedName(child.Id) is { } name
-                && (
-                    string.Equals(name, child.Name, StringComparison.OrdinalIgnoreCase)
-                    || string.Equals($"{name}.exe", child.Name, StringComparison.OrdinalIgnoreCase)
-                );
+            return RunKill.ListedName(child.Id) is { } name && IsImage(name, child.Name);
         }
     }
+
+    /// <summary>
+    /// Whether <paramref name="listedName"/>, as the process list gives an image name without its ".exe" (as
+    /// <see cref="Process.ProcessName"/> does), names the same image as <paramref name="imageName"/>, a Toolhelp listing's name,
+    /// which carries ".exe": equal ignoring case, or equal once ".exe" is added to <paramref name="listedName"/>.
+    /// </summary>
+    internal static bool IsImage(string listedName, string imageName) =>
+        string.Equals(listedName, imageName, StringComparison.OrdinalIgnoreCase)
+        || string.Equals($"{listedName}.exe", imageName, StringComparison.OrdinalIgnoreCase);
 
     private static bool StartedSince(int processId, DateTime since, ILogger logger)
     {

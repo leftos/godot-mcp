@@ -23,6 +23,14 @@ public sealed partial class LeftBehindTests
     public void AProcessIsNamedByItsImageAndItsId() =>
         Assert.Equal("ping.exe (pid 1234)", LeftBehind.Describe(new LeftBehind.ListedProcess(1234, 1, "ping.exe")));
 
+    [Theory]
+    [InlineData("ping", "ping.exe", true)]
+    [InlineData("PING", "ping.exe", true)]
+    [InlineData("ping.exe", "ping.exe", true)]
+    [InlineData("pingx", "ping.exe", false)]
+    public void AListedNameNamesAnImageWithOrWithoutItsExtension(string listedName, string imageName, bool same) =>
+        Assert.Equal(same, LeftBehind.IsImage(listedName, imageName));
+
     [Fact]
     public void OnlyTheProcessesWhoseParentIsTheGameAreItsChildren()
     {

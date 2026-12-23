@@ -24,27 +24,19 @@ internal sealed partial class HeldProcess : IDisposable
     private const int ErrorAccessDenied = 5;
     private const uint WaitTimeout = 0x102;
 
-    /// <summary>
-    /// Whether <see cref="Handle"/> is this one's own, opened by <see cref="Open"/>, rather than the process's
-    /// (<see cref="Holding"/>).
-    /// </summary>
-    private readonly bool _ownsHandle;
-
-    private bool _handedOver;
-
-    private HeldProcess(int id, Process? process, SafeProcessHandle handle, DateTime startTime, bool ownsHandle)
+    private HeldProcess(int id, Process? process, SafeProcessHandle handle, DateTime startTime)
     {
         Id = id;
         Process = process;
         Handle = handle;
         StartTime = startTime;
-        _ownsHandle = ownsHandle;
     }
 
     /// <summary>
     /// The process. From <see cref="Open"/>, found by its pid while <see cref="Handle"/> keeps the pid its own, with no handle of
-    /// its own; null when the process list did not list it or could not be read, though the handle still proves it present. From
-    /// <see cref="Holding"/>, the process given, whose own handle is <see cref="Handle"/>.
+    /// its own; null when the process list did not list it or could not be read, or the caller looked none up (a process only
+    /// waited for), though the handle still proves it present. From <see cref="Holding"/>, the process given, whose own handle
+    /// is <see cref="Handle"/>.
     /// </summary>
     public Process? Process { get; }
 
@@ -89,7 +81,7 @@ internal sealed partial class HeldProcess : IDisposable
             }
 
             // Only once the handle holds the pid is the process looked up by it, so the one found is the one checked.
-            HeldProcess held = new(pid, ListedProcess(pid, listed), handle, created, ownsHandle: true);
+            HeldProcess held = new(pid, ListedProcess(pid, listed), handle, created);
             handle = null;
             return held;
         }
@@ -144,36 +136,13 @@ internal sealed partial class HeldProcess : IDisposable
     public static HeldProcess Holding(Process process)
     {
         SafeProcessHandle handle = process.SafeHandle;
-        return new HeldProcess(process.Id, process, handle, CreationTime(handle) ?? default, ownsHandle: false);
-    }
-
-    /// <summary>
-    /// Closes <see cref="Handle"/> and hands <see cref="Process"/> to the caller, which disposes it; disposing this then leaves
-    /// it alone. The pid is no longer held: what is done with the process after is by its pid. Null when <see cref="Process"/>
-    /// is null.
-    /// </summary>
-    /// <exception cref="InvalidOperationException">
-    /// This holds a process by its own handle (<see cref="Holding"/>), which closing would leave the process without.
-    /// </exception>
-    public Process? ReleaseHandle()
-    {
-        if (!_ownsHandle)
-        {
-            throw new InvalidOperationException("A process held by its own handle cannot be handed over without it.");
-        }
-
-        _handedOver = true;
-        Handle.Dispose();
-        return Process;
+        return new HeldProcess(process.Id, process, handle, CreationTime(handle) ?? default);
     }
 
     public void Dispose()
     {
         Handle.Dispose();
-        if (!_handedOver)
-        {
-            Process?.Dispose();
-        }
+        Process?.Dispose();
     }
 
     /// <summary>The process's creation time read through <paramref name="handle"/>, in local time; null when it cannot be read.</summary>

@@ -322,10 +322,10 @@ public sealed class KillAndWaitTests
     public void APidIsHeldByAnotherImageOnlyWhenBothNamesAreKnownAndDiffer(string? recorded, string? holding, bool another) =>
         Assert.Equal(another, RunKill.HeldByAnotherImage(recorded, holding));
 
-    // A killed leftover lingering with its exit code set is refused by .NET's own full-access open, so the fallback opens it,
-    // with the rights a wait needs and no right to end it.
+    // A leftover the exit is held past its end is held through the very handle its creation time was checked on, with no
+    // process object looked up for it, until the process is gone: a wait on it lasts until then.
     [Fact]
-    public async Task OpenLeftoverIfStillRunningOpensALingeringLeftoverWithWaitRightsOnly()
+    public async Task OpenLeftoverIfStillRunningHoldsALingeringLeftoverUntilItIsGone()
     {
         Assert.SkipUnless(OperatingSystem.IsWindows(), "The exit is held through the Win32 debug API.");
         CancellationToken cancellation = TestContext.Current.CancellationToken;
@@ -336,22 +336,25 @@ public sealed class KillAndWaitTests
             using ExitHold hold = await ExitHold.AttachAsync(lingering, RegistryHarness.HangGuard);
             lingering.Kill();
             await hold.Killed.WaitAsync(RegistryHarness.HangGuard, cancellation);
-            List<uint> asked = [];
 
-            using Process? leftover = RunKill.OpenLeftoverIfStillRunning(
-                lingering.Id,
-                started,
-                NullLogger.Instance,
-                (pid, start, rights) =>
-                {
-                    asked.Add(rights);
-                    return HeldProcess.Open(pid, start, rights, RunKill.FromProcessList);
-                }
-            );
+            using HeldProcess? held = RunKill.OpenLeftoverIfStillRunning(lingering.Id, started);
+            Assert.NotNull(held);
+            Assert.Equal(lingering.Id, held.Id);
+            Assert.Equal(started, held.StartTime);
+            Assert.Null(held.Process);
+            Assert.False(held.Handle.IsInvalid, "the held handle is invalid");
+            Assert.False(held.Handle.IsClosed, "the held handle is closed");
+
+            FakeTimeProvider time = new();
+            using LoadClock clock = new(time, new NoLoadSource());
+            Task<KilledGamesWait> wait = RunKill.KillAndWaitAllAsync([], [held], clock, NullLogger.Instance, Project);
+            Assert.False(wait.IsCompleted, "the wait ended while the leftover was still held");
             hold.Release();
 
-            Assert.NotNull(leftover);
-            Assert.Equal([HeldProcess.WaitRights], asked);
+            KilledGamesWait waited = await wait.WaitAsync(RegistryHarness.HangGuard, cancellation);
+            Assert.Empty(waited.StillRunning);
+            Assert.Empty(waited.AwaitedStillRunning);
+            Assert.Null(waited.Warning);
         }
         finally
         {
@@ -414,7 +417,9 @@ public sealed class KillAndWaitTests
         Process standIn = RegistryHarness.StartStandInGame();
         try
         {
-            Task<KilledGamesWait> wait = RunKill.KillAndWaitAllAsync([], [standIn], clock, NullLogger.Instance, Project);
+            using HeldProcess? held = RunKill.OpenLeftoverIfStillRunning(standIn.Id, standIn.StartTime);
+            Assert.NotNull(held);
+            Task<KilledGamesWait> wait = RunKill.KillAndWaitAllAsync([], [held], clock, NullLogger.Instance, Project);
             await RegistryHarness.AdvanceUntilDoneAsync(time, wait, cancellation);
             KilledGamesWait waited = await wait;
 

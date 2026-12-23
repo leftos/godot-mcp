@@ -527,11 +527,11 @@ The launch goes ahead unchecked when the project file is not readable XML or can
 
   A killed game the run could not open at its hello (or whose start time could not be read) is remembered with a start window, from the console wrapper's start to the moment the game was taken in after the hello's handshake (UTC). At the second stop a process with that pid started inside the window is killed and waited for; one started outside it, or no process with the pid, counts as gone; one whose handle or start time cannot be read is reported, never killed or waited for.
 
-  A process still running after that wait too is listed by pid in `gameStillRunning` (in both result shapes): killed games still running, then games that could not be opened, then leftovers still running. `warning` joins, in that order, the killed games' sentence (`The killed games (pids <a>, <b>) were still running after <spent>; their project folder stays in use until they are gone.` for several).
+  A process still running after that wait too is listed by pid in `gameStillRunning` (in both result shapes): killed games still running, then games that could not be opened, then leftovers still running, then leftovers Windows refused to open. `warning` joins, in that order, the killed games' sentence (`The killed games (pids <a>, <b>) were still running after <spent>; their project folder stays in use until they are gone.` for several).
 
   Next it joins `The game's process (pid <pid>) could not be opened, so the stop could not wait for it; it may still be running and holding the project folder.` (several: `The games' processes (pids <a>, <b>) could not be opened, so the stop could not wait for them; they may still be running and holding the project folder.`).
 
-  Last it joins the leftovers' sentence as the first stop words it.
+  Last it joins the leftovers' sentences as the first stop words them: those still running, then those it could not open to wait for. A refused leftover's pid that another program now holds counts as gone.
 
   A process waited for (gone or not) or reported as could not be opened counts as something the call did, so the folder's "No Godot session or warm headless host runs in <dir>." refusal comes only from a call with nothing left. A restart's replaced game and an attach's killed game leave nothing for a second stop. There is no need to read pids from the first stop's warning and wait by hand. Check this before an `override.cfg` check or a worktree's removal.
 

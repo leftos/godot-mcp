@@ -231,7 +231,7 @@ public sealed class StopKilledGameTests : IAsyncDisposable
         // wait for it sees it gone.
         _sessions.OpenStoppedLeftover = (pid, started) =>
         {
-            Process? leftover = RunKill.OpenIfStillRunning(pid, started)?.ReleaseHandle();
+            HeldProcess? leftover = RunKill.OpenLeftoverIfStillRunning(pid, started);
             if (leftover is not null && Interlocked.Increment(ref opened) == 1)
             {
                 child.Kill();
@@ -283,7 +283,7 @@ public sealed class StopKilledGameTests : IAsyncDisposable
         Assert.True(await ProcessExit.WaitUntilGoneAsync(child, RegistryHarness.HangGuard), "the leftover was not gone");
         Process bystander = StartGame();
         // The pid now names the bystander, a process with another creation time.
-        _sessions.OpenStoppedLeftover = (_, started) => RunKill.OpenIfStillRunning(bystander.Id, started)?.ReleaseHandle();
+        _sessions.OpenStoppedLeftover = (_, started) => RunKill.OpenLeftoverIfStillRunning(bystander.Id, started);
 
         SessionException refused = await Assert.ThrowsAsync<SessionException>(() =>
             _sessions.StopFolderAsync(project, null, cancellation).WaitAsync(RegistryHarness.HangGuard, cancellation)
@@ -291,6 +291,65 @@ public sealed class StopKilledGameTests : IAsyncDisposable
 
         Assert.Equal($"No Godot session or warm headless host runs in {project}.", refused.Message);
         Assert.False(bystander.WaitForExit(0), "the bystander that took the pid was killed");
+    }
+
+    // The leftover refuses the open and the process list names it with its own image: it may still run, so it is reported among
+    // the leftovers the stop could not wait for, never counted gone.
+    [Fact]
+    public async Task ALeftoverThatRefusesTheOpenIsReportedNeverGone()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "The stand-in processes are cmd.exe and ping.exe.");
+        CancellationToken cancellation = TestContext.Current.CancellationToken;
+        string project = Project("game");
+        (Process game, Process child) = await StopWithAChildLeftRunningAsync(project);
+        _sessions.OpenStoppedLeftover = (_, _) => throw new UnauthorizedAccessException("refused");
+
+        object stopped = await _sessions.StopFolderAsync(project, null, cancellation).WaitAsync(RegistryHarness.HangGuard, cancellation);
+
+        HostStopResult result = Assert.IsType<HostStopResult>(stopped);
+        Assert.Contains(child.Id, result.GameStillRunning ?? []);
+        Assert.Equal(LeftBehind.DescribeUnopened(LeftBehind.Find(game, NullLogger.Instance)), result.Warning);
+        Assert.False(child.HasExited, "the refused leftover was ended");
+    }
+
+    // The leftover refuses the open and the process list gives its pid no name: nothing shows the pid was taken, so it is
+    // reported among the leftovers the stop could not wait for.
+    [Fact]
+    public async Task ARefusedLeftoverWithNoListedNameIsReported()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "The stand-in processes are cmd.exe and ping.exe.");
+        CancellationToken cancellation = TestContext.Current.CancellationToken;
+        string project = Project("game");
+        (Process game, Process child) = await StopWithAChildLeftRunningAsync(project);
+        _sessions.OpenStoppedLeftover = (_, _) => throw new UnauthorizedAccessException("refused");
+        _sessions.NameOfListedProcess = _ => null;
+
+        object stopped = await _sessions.StopFolderAsync(project, null, cancellation).WaitAsync(RegistryHarness.HangGuard, cancellation);
+
+        HostStopResult result = Assert.IsType<HostStopResult>(stopped);
+        Assert.Contains(child.Id, result.GameStillRunning ?? []);
+        Assert.Equal(LeftBehind.DescribeUnopened(LeftBehind.Find(game, NullLogger.Instance)), result.Warning);
+        Assert.False(child.HasExited, "the refused leftover was ended");
+    }
+
+    // The leftover refuses the open, and the process list names the holder with another program's image: the pid was taken, so
+    // it counts as gone and the folder stop refuses as it does with nothing left.
+    [Fact]
+    public async Task ARefusedLeftoverWhosePidAnotherProgramHoldsCountsAsGone()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "The stand-in processes are cmd.exe and ping.exe.");
+        CancellationToken cancellation = TestContext.Current.CancellationToken;
+        string project = Project("game");
+        (_, Process child) = await StopWithAChildLeftRunningAsync(project);
+        _sessions.OpenStoppedLeftover = (_, _) => throw new UnauthorizedAccessException("refused");
+        _sessions.NameOfListedProcess = _ => "svchost";
+
+        SessionException refused = await Assert.ThrowsAsync<SessionException>(() =>
+            _sessions.StopFolderAsync(project, null, cancellation).WaitAsync(RegistryHarness.HangGuard, cancellation)
+        );
+
+        Assert.Equal($"No Godot session or warm headless host runs in {project}.", refused.Message);
+        Assert.False(child.HasExited, "the leftover counted as gone was ended");
     }
 
     [Fact]
@@ -363,32 +422,38 @@ public sealed class StopKilledGameTests : IAsyncDisposable
         );
     }
 
-    // One re-stop that found a killed game still running, a game it could not open and a leftover still running lists their
-    // pids in that order, and words its warning with one sentence per kind in the same order.
+    // One re-stop that found a killed game still running, a game it could not open, a leftover still running and a refused
+    // leftover lists their pids in that order, and words its warning with one sentence per kind in the same order.
     [Fact]
     public void AReStopListsKilledGamesThenUnopenedThenLeftovers()
     {
         Assert.SkipUnless(OperatingSystem.IsWindows(), "The stand-in is cmd.exe running ping -n, Windows' syntax.");
         const int killedPid = 4244;
+        const int refusedPid = 4245;
         const string after = "5 s of load-adjusted time";
         // Held by the test, and ended with it, so the found processes are not disposed here.
         Process leftover = StartGame();
+        using HeldProcess? held = RunKill.OpenLeftoverIfStillRunning(leftover.Id, leftover.StartTime);
+        Assert.NotNull(held);
         SessionRegistry.StoppedProcesses found = new();
-        found.Awaited.Add((leftover, leftover.Id, $"ping.exe (pid {leftover.Id})"));
+        found.Awaited.Add((held, $"ping.exe (pid {leftover.Id})"));
         found.Unopenable.Add(NoProcessId);
+        found.RefusedLeftovers.Add((refusedPid, $"conhost.exe (pid {refusedPid})"));
         string killedWarning =
             $"The killed game (pid {killedPid}) was still running after {after}; its project folder stays in use until it is gone.";
         KilledGamesWait waited = new([killedPid], killedWarning) { After = after, AwaitedStillRunning = [leftover.Id] };
 
         KilledGamesWait composed = SessionRegistry.Compose(found, waited);
 
-        Assert.Equal([killedPid, NoProcessId, leftover.Id], composed.StillRunning);
+        Assert.Equal([killedPid, NoProcessId, leftover.Id, refusedPid], composed.StillRunning);
         Assert.Equal(
             $"{killedWarning} "
                 + $"The game's process (pid {NoProcessId}) could not be opened, so the stop could not wait for it; "
                 + "it may still be running and holding the project folder. "
                 + $"The game left ping.exe (pid {leftover.Id}) running, and it was still running after {after}; "
-                + "its project folder stays in use until it is gone.",
+                + "its project folder stays in use until it is gone. "
+                + $"The game left conhost.exe (pid {refusedPid}) running, which the stop could not open to wait for; "
+                + "it may keep its project folder in use.",
             composed.Warning
         );
     }

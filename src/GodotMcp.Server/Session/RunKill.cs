@@ -2,7 +2,6 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using Microsoft.Extensions.Logging;
-using Microsoft.Win32.SafeHandles;
 
 namespace GodotMcp.Server.Session;
 
@@ -50,8 +49,8 @@ internal static class RunKill
     /// <paramref name="awaited"/>, which are never killed, together on one deadline of <see cref="Budget"/> started on
     /// <paramref name="clock"/> after the kills, as <see cref="KillAndWaitAsync"/> does. Each game is killed while its held
     /// handle keeps its pid from being handed on, and waited for through a registered wait on that handle; a game held with no
-    /// process object is not killed, only waited for through its handle; the awaited processes are waited for through registered
-    /// waits on their own handles. The caller keeps every handle open through the wait.
+    /// process object is not killed, only waited for through its handle; each awaited process is waited for through a registered
+    /// wait on its own held handle. The caller keeps every handle open through the wait.
     /// </summary>
     /// <returns>
     /// The pids of the games still running as the deadline ends, and the warning that names them; the pids of
@@ -60,7 +59,7 @@ internal static class RunKill
     /// </returns>
     public static async Task<KilledGamesWait> KillAndWaitAllAsync(
         IReadOnlyList<HeldProcess> games,
-        IReadOnlyList<Process> awaited,
+        IReadOnlyList<HeldProcess> awaited,
         LoadClock clock,
         ILogger logger,
         string projectDir
@@ -79,7 +78,7 @@ internal static class RunKill
         using LoadDeadline deadline = clock.Start(Budget);
         // Through the held handles, never a wait by pid: the process waited for is the one whose creation time was checked.
         Task<IReadOnlyList<int>> gamesWait = ProcessExit.WaitUntilGoneAsync([.. games.Select(game => (game.Id, game.Handle))], deadline);
-        Task<IReadOnlyList<int>> awaitedWait = AwaitAsync(awaited, deadline, logger);
+        Task<IReadOnlyList<int>> awaitedWait = ProcessExit.WaitUntilGoneAsync([.. awaited.Select(process => (process.Id, process.Handle))], deadline);
         // Both are awaited to their end, a fault of either included, so no registered wait outlives this method or its handles.
         await Task.WhenAll(gamesWait, awaitedWait);
         int[] stillRunning = [.. await gamesWait];
@@ -143,54 +142,17 @@ internal static class RunKill
 
     /// <summary>
     /// Opens a process a stopped session's quit game left when it still runs: the process with <paramref name="pid"/>, its handle
-    /// opened and kept on it first, whose creation time read through that handle is <paramref name="started"/>, and that is not
-    /// gone; so the wait is on the very process whose creation time was checked. One whose handle cannot be opened with full
-    /// access, such as one being torn down, is checked as <see cref="OpenIfStillRunning"/> checks it, and returned without a
-    /// held handle. The caller disposes the process returned.
+    /// opened with <see cref="HeldProcess.WaitRights"/> and kept on it first, whose creation time read through that handle is
+    /// <paramref name="started"/>, and that is not gone; so the wait is on the very process whose creation time was checked,
+    /// never on one later given the pid. A leftover is only waited for, never killed, so no process object is looked up for it.
+    /// The caller disposes the held process returned.
     /// </summary>
-    /// <returns>The process; null when no process has the pid, its creation time differs or cannot be read, or it is gone.</returns>
-    /// <param name="pid">The leftover's pid.</param>
-    /// <param name="started">The leftover's creation time, as recorded when the stop found it.</param>
-    /// <param name="logger">Where a failed open or read is logged, at Debug.</param>
-    /// <param name="open">
-    /// The open of a leftover whose full-access handle is refused: <see cref="HeldProcess.Open"/> unless given, as a unit test
-    /// gives one to see the rights asked for.
-    /// </param>
-    public static Process? OpenLeftoverIfStillRunning(int pid, DateTime started, ILogger logger, Func<int, DateTime, uint, HeldProcess?>? open = null)
-    {
-        Process? opened = Listed(pid, logger).Process;
-        try
-        {
-            if (opened is null)
-            {
-                return null;
-            }
-
-            if (!Hold(opened, logger))
-            {
-                return OpenUnheld(pid, started, logger, open ?? OpenWithList);
-            }
-
-            if (opened.StartTime == started && !opened.WaitForExit(0))
-            {
-                Process leftover = opened;
-                opened = null;
-                return leftover;
-            }
-
-            return null;
-        }
-        // The held process's creation time or state cannot be read: not one the stop can tell is the leftover.
-        catch (Exception e) when (e is InvalidOperationException or Win32Exception)
-        {
-            Log.StoppedProcessUnreadable(logger, e, pid);
-            return null;
-        }
-        finally
-        {
-            opened?.Dispose();
-        }
-    }
+    /// <returns>
+    /// The held process; null when no process has the pid, its creation time differs or cannot be read, or it is gone.
+    /// </returns>
+    /// <exception cref="UnauthorizedAccessException">A process has the pid but refuses the open: it is not gone.</exception>
+    public static HeldProcess? OpenLeftoverIfStillRunning(int pid, DateTime started) =>
+        HeldProcess.Open(pid, started, HeldProcess.WaitRights, _ => null);
 
     /// <summary>
     /// What <see cref="OpenIfStartedWithin"/> finds <paramref name="process"/>, the one holding the game's pid, to be. Its handle
@@ -272,69 +234,6 @@ internal static class RunKill
         }
     }
 
-    /// <summary>
-    /// Waits for each of <paramref name="awaited"/>, never killing it, until it is gone or <paramref name="deadline"/> expires:
-    /// through a registered wait on its handle, so no pool thread is held per process past the deadline, or past the handles'
-    /// disposal; or, for a process opened without its handle that can no longer have one opened with full access (it has exited
-    /// since, or is being torn down), through <see cref="GoneAsync"/>, as a killed game is waited for.
-    /// </summary>
-    /// <returns>The pids of the processes still not gone when the deadline expired; empty when all are gone.</returns>
-    private static async Task<IReadOnlyList<int>> AwaitAsync(IReadOnlyList<Process> awaited, LoadDeadline deadline, ILogger logger)
-    {
-        List<(int Pid, SafeProcessHandle Handle)> held = [];
-        List<Process> unheld = [];
-        foreach (Process process in awaited)
-        {
-            if (HandleOf(process, logger) is { } handle)
-            {
-                held.Add((process.Id, handle));
-            }
-            else
-            {
-                unheld.Add(process);
-            }
-        }
-
-        Task<bool[]> unheldGone = Task.WhenAll(unheld.Select(process => UnheldGoneAsync(process, deadline, logger)));
-        IReadOnlyList<int> heldStillRunning = await ProcessExit.WaitUntilGoneAsync(held, deadline);
-        bool[] gone = await unheldGone;
-        return [.. heldStillRunning, .. unheld.Where((_, index) => !gone[index]).Select(process => process.Id)];
-    }
-
-    /// <summary>
-    /// Whether an awaited process with no held handle is gone before the deadline ends, as <see cref="GoneAsync"/> waits for it;
-    /// false, logged at Debug, when it cannot be opened to wait on, so it is reported still running, never counted gone.
-    /// </summary>
-    private static async Task<bool> UnheldGoneAsync(Process process, LoadDeadline deadline, ILogger logger)
-    {
-        try
-        {
-            return await GoneAsync(process, deadline);
-        }
-        catch (Win32Exception e)
-        {
-            Log.StoppedProcessUnwaitable(logger, e, process.Id);
-            return false;
-        }
-    }
-
-    /// <summary>
-    /// The process's handle, opened and kept on it when it is not yet; null, logged at Debug, when it cannot be opened any more.
-    /// </summary>
-    private static SafeProcessHandle? HandleOf(Process process, ILogger logger)
-    {
-        try
-        {
-            return process.SafeHandle;
-        }
-        // The process has exited since it was opened, or is being torn down: the caller waits for it without a held handle.
-        catch (Exception e) when (e is InvalidOperationException or Win32Exception)
-        {
-            Log.StoppedProcessHandleFailed(logger, e, process.Id);
-            return null;
-        }
-    }
-
     /// <summary>The warning naming the killed games still running after a wait of <paramref name="after"/>; null when none is.</summary>
     private static string? DescribeKilledStillRunning(int[] stillRunning, string after)
     {
@@ -405,28 +304,6 @@ internal static class RunKill
     /// <exception cref="UnauthorizedAccessException">A process has the pid but refuses the open: it is not gone.</exception>
     public static HeldProcess? OpenIfStillRunning(int pid, DateTime started) =>
         HeldProcess.Open(pid, started, HeldProcess.GameRights, FromProcessList);
-
-    /// <summary>Opens the process as <see cref="HeldProcess.Open"/> does, looking it up in the process list for its process.</summary>
-    private static HeldProcess? OpenWithList(int pid, DateTime started, uint rights) => HeldProcess.Open(pid, started, rights, FromProcessList);
-
-    /// <summary>
-    /// A leftover whose handle cannot be opened with full access, checked through <paramref name="open"/> as
-    /// <see cref="OpenIfStillRunning"/> checks a game, but with the rights a wait needs alone (<see cref="HeldProcess.WaitRights"/>),
-    /// since a leftover is never killed; returned without the handle the check held. Null, logged at Debug when refused or
-    /// unreadable, as for one that is gone.
-    /// </summary>
-    private static Process? OpenUnheld(int pid, DateTime started, ILogger logger, Func<int, DateTime, uint, HeldProcess?> open)
-    {
-        try
-        {
-            return open(pid, started, HeldProcess.WaitRights)?.ReleaseHandle();
-        }
-        catch (Exception e) when (e is UnauthorizedAccessException or InvalidOperationException or Win32Exception)
-        {
-            Log.StoppedProcessUnreadable(logger, e, pid);
-            return null;
-        }
-    }
 
     /// <summary>
     /// The image name of the process with <paramref name="pid"/>, as the process list gives it, without opening the process; null

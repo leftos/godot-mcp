@@ -176,8 +176,8 @@ internal sealed partial class SessionRegistry(BridgeListener listener, ILogger<G
     /// Opens a process a stopped session's quit game left running, from its pid and creation time, when it still runs:
     /// <see cref="RunKill.OpenLeftoverIfStillRunning"/> unless set, as a unit test sets it to stand in for the process boundary.
     /// </summary>
-    internal Func<int, DateTime, Process?> OpenStoppedLeftover { get; set; } =
-        (pid, started) => RunKill.OpenLeftoverIfStillRunning(pid, started, logger);
+    /// <remarks>It throws <see cref="UnauthorizedAccessException"/> when a process has the pid but refuses the open.</remarks>
+    internal Func<int, DateTime, HeldProcess?> OpenStoppedLeftover { get; set; } = RunKill.OpenLeftoverIfStillRunning;
 
     /// <summary>
     /// Opens the game a stopped session could not open when its run started, from its pid and the span it must have started in:
@@ -597,13 +597,14 @@ internal sealed partial class SessionRegistry(BridgeListener listener, ILogger<G
     /// open, the process with its pid created between the launch and its hello (<see cref="OpenUnprovenGame"/>), is killed
     /// again. A process a quit game left that outlived the stop's kill wait, by its pid and creation time
     /// (<see cref="OpenStoppedLeftover"/>), is never killed. All are waited for on one kill wait
-    /// (<see cref="RunKill.KillAndWaitAllAsync"/>); a game that still cannot be opened is reported, not waited for. The handles
-    /// opened are released whatever the wait ends with.
+    /// (<see cref="RunKill.KillAndWaitAllAsync"/>); a game that still cannot be opened, and a leftover that refuses the open
+    /// and is not shown to have lost its pid, are reported, not waited for. The handles opened are released whatever the wait
+    /// ends with.
     /// </summary>
     /// <returns>
-    /// What the wait ended with: the pids still running (killed games, then games that could not be opened, then leftovers) and
-    /// the warning naming them; null when nothing of theirs was found still running or could not be opened, so there was
-    /// nothing to wait for or report.
+    /// What the wait ended with: the pids still running (killed games, then games that could not be opened, then leftovers,
+    /// then refused leftovers) and the warning naming them; null when nothing of theirs was found still running or could not be
+    /// opened, so there was nothing to wait for or report.
     /// </returns>
     private async Task<KilledGamesWait?> WaitForStoppedGamesAsync(IEnumerable<GodotSession> stopped, string projectDir)
     {
@@ -617,7 +618,9 @@ internal sealed partial class SessionRegistry(BridgeListener listener, ILogger<G
 
             if (found.Killed.Count == 0 && found.Awaited.Count == 0)
             {
-                return found.Unopenable.Count == 0 ? null : Compose(found, new KilledGamesWait([], Warning: null));
+                return found.Unopenable.Count == 0 && found.RefusedLeftovers.Count == 0
+                    ? null
+                    : Compose(found, new KilledGamesWait([], Warning: null));
             }
 
             KilledGamesWait waited = await RunKill.KillAndWaitAllAsync(
@@ -638,7 +641,7 @@ internal sealed partial class SessionRegistry(BridgeListener listener, ILogger<G
     /// <summary>
     /// Adds to <paramref name="found"/> what a stop of <paramref name="session"/> left running: its killed game, opened by its
     /// creation time or else by its start window, or its pid when a process holds it that cannot be opened; and each process its
-    /// quit game left, opened by its creation time. One gone is left out.
+    /// quit game left, handed to <see cref="AddLeftover"/>. One gone is left out.
     /// </summary>
     private void Collect(GodotSession session, StoppedProcesses found)
     {
@@ -661,10 +664,7 @@ internal sealed partial class SessionRegistry(BridgeListener listener, ILogger<G
 
         foreach (LeftBehind.Remembered leftover in session.LeftStillRunning)
         {
-            if (OpenStoppedLeftover(leftover.Id, leftover.StartTime) is { } process)
-            {
-                found.Awaited.Add((process, leftover.Id, $"{leftover.Name} (pid {leftover.Id})"));
-            }
+            AddLeftover(leftover, found);
         }
     }
 
@@ -695,19 +695,55 @@ internal sealed partial class SessionRegistry(BridgeListener listener, ILogger<G
     }
 
     /// <summary>
+    /// Adds to <paramref name="found"/> the process a quit game left with <paramref name="leftover"/>'s pid and creation time
+    /// when it still runs (<see cref="OpenStoppedLeftover"/>). When it refuses the open, the image name the process list gives
+    /// its pid (<see cref="NameOfListedProcess"/>) decides: a name known to be another program's shows the pid was taken, which
+    /// is left out as gone; the leftover's own image, or no name known, adds it as a leftover the stop could not wait for, so
+    /// one that may still run is named, never counted gone.
+    /// </summary>
+    private void AddLeftover(LeftBehind.Remembered leftover, StoppedProcesses found)
+    {
+        try
+        {
+            if (OpenStoppedLeftover(leftover.Id, leftover.StartTime) is { } process)
+            {
+                found.Awaited.Add((process, $"{leftover.Name} (pid {leftover.Id})"));
+            }
+        }
+        catch (UnauthorizedAccessException e)
+        {
+            if (NameOfListedProcess(leftover.Id) is { } name && !LeftBehind.IsImage(name, leftover.Name))
+            {
+                Log.StoppedLeftoverPidTaken(logger, e, leftover.Id);
+                return;
+            }
+
+            Log.StoppedLeftoverOpenRefused(logger, e, leftover.Id);
+            found.RefusedLeftovers.Add((leftover.Id, $"{leftover.Name} (pid {leftover.Id})"));
+        }
+    }
+
+    /// <summary>
     /// The one result of a re-stop's wait: the killed games still running, then the games that could not be opened, then the
-    /// leftovers still running, and the sentences naming each kind in that order; <paramref name="waited"/> is empty when only
-    /// games that could not be opened were found.
+    /// leftovers still running, then the leftovers whose open was refused, and the sentences naming each kind in that order;
+    /// <paramref name="waited"/> is empty when only games that could not be opened and refused leftovers were found.
     /// </summary>
     internal static KilledGamesWait Compose(StoppedProcesses found, KilledGamesWait waited)
     {
         IReadOnlyList<int> leftoversStill = waited.AwaitedStillRunning;
         string? leftovers = LeftBehind.DescribeStillRunning(
-            [.. found.Awaited.Where(leftover => leftoversStill.Contains(leftover.Id)).Select(leftover => leftover.Described)],
+            [.. found.Awaited.Where(leftover => leftoversStill.Contains(leftover.Process.Id)).Select(leftover => leftover.Described)],
             waited.After
         );
-        string? warning = GodotSession.JoinWarnings(waited.Warning, DescribeUnopenable(found.Unopenable), leftovers);
-        return new KilledGamesWait([.. waited.StillRunning, .. found.Unopenable, .. leftoversStill], warning) { After = waited.After };
+        string? refused = LeftBehind.DescribeUnopened([.. found.RefusedLeftovers.Select(leftover => leftover.Described)]);
+        string? warning = GodotSession.JoinWarnings(waited.Warning, DescribeUnopenable(found.Unopenable), leftovers, refused);
+        return new KilledGamesWait(
+            [.. waited.StillRunning, .. found.Unopenable, .. leftoversStill, .. found.RefusedLeftovers.Select(leftover => leftover.Id)],
+            warning
+        )
+        {
+            After = waited.After,
+        };
     }
 
     /// <summary>The sentence naming the stopped games that still could not be opened to wait for; null when there are none.</summary>
@@ -726,17 +762,22 @@ internal sealed partial class SessionRegistry(BridgeListener listener, ILogger<G
 
     /// <summary>
     /// What a re-stop found left running by stopped sessions: the killed games to kill and wait for again, the leftovers to wait
-    /// for only, each with its pid and its name as the warning writes it, and the pids of games that could not be opened.
-    /// Disposing it releases every process opened.
+    /// for only, each with its name as the warning writes it, the pids of games that could not be opened, and the leftovers
+    /// whose open was refused, each with its pid and its name as the warning writes it. Disposing it releases every handle
+    /// opened.
     /// </summary>
     internal sealed class StoppedProcesses : IDisposable
     {
         /// <summary>The killed games, each with the handle that proved it held until it is disposed here, after the wait.</summary>
         public List<HeldProcess> Killed { get; } = [];
 
-        public List<(Process Process, int Id, string Described)> Awaited { get; } = [];
+        /// <summary>The leftovers to wait for, each held through the handle its creation time was checked on.</summary>
+        public List<(HeldProcess Process, string Described)> Awaited { get; } = [];
 
         public List<int> Unopenable { get; } = [];
+
+        /// <summary>The leftovers whose open was refused and which are not shown to have lost their pid.</summary>
+        public List<(int Id, string Described)> RefusedLeftovers { get; } = [];
 
         public void AddKilled(HeldProcess? game)
         {
@@ -753,7 +794,7 @@ internal sealed partial class SessionRegistry(BridgeListener listener, ILogger<G
                 game.Dispose();
             }
 
-            foreach ((Process process, _, _) in Awaited)
+            foreach ((HeldProcess process, _) in Awaited)
             {
                 process.Dispose();
             }
