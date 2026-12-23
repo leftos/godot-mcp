@@ -58,8 +58,8 @@ def _git(repo: Path, *args: str) -> None:
     subprocess.run(command, capture_output=True, text=True, timeout=60, check=True)
 
 
-@pytest.fixture
-def repo(tmp_path: Path) -> Path:
+def _make_repo(tmp_path: Path) -> Path:
+    """A temporary git repo holding a copy of run.ps1 and the stub files the tests change."""
     root = tmp_path / "repo"
     root.mkdir()
     shutil.copyfile(RUN_PS1, root / "run.ps1")
@@ -71,6 +71,11 @@ def repo(tmp_path: Path) -> Path:
     _git(root, "add", "--all")
     _git(root, "commit", "--quiet", "-m", "stubs")
     return root
+
+
+@pytest.fixture
+def repo(tmp_path: Path) -> Path:
+    return _make_repo(tmp_path)
 
 
 def _change(repo: Path, relative: str) -> None:
@@ -255,9 +260,9 @@ def _declared_test_classes() -> list[str]:
     return sorted({match.group(1) for source in sources for match in TEST_CLASS.finditer(source)})
 
 
-@pytest.fixture
-def routed_repo(repo: Path) -> Path:
+def _make_routed_repo(tmp_path: Path) -> Path:
     """The repo with the gate stub and a declaration of every integration test class, so itest's drift check passes."""
+    repo = _make_repo(tmp_path)
     (repo / "tools" / "gate.ps1").write_text(GATE_STUB, encoding="utf-8", newline="\n")
     declarations = "".join(f"public sealed class {name} {{ }}\n" for name in _declared_test_classes())
     classes = repo / "tests" / "GodotMcp.IntegrationTests" / "Classes.cs"
@@ -266,6 +271,12 @@ def routed_repo(repo: Path) -> Path:
     _git(repo, "add", "--all")
     _git(repo, "commit", "--quiet", "-m", "gate stub and test classes")
     return repo
+
+
+@pytest.fixture
+def routed_repo(tmp_path: Path) -> Path:
+    """The repo with the gate stub and a declaration of every integration test class, so itest's drift check passes."""
+    return _make_routed_repo(tmp_path)
 
 
 def _gate_args(repo: Path) -> Path:

@@ -52,11 +52,11 @@ $itestNamespace = 'GodotMcp.IntegrationTests'
 # -GroupNames are comma-separated, as the gate's words would carry them.
 ROUTED_DRIVER = (
     """param([string]$RunPs1, [string]$Root, [string]$Stub, [string]$Tables, [string]$Filters = '', [string]$GroupNames = '', [string]$Since = '',
-[string]$Method = '')
+[string]$Method = '', [string]$Engine = '')
 $ErrorActionPreference = 'Stop'
 $Names = @(
-    'Get-GateKillLine', 'Get-GateKill', 'Get-GateNoRunLine', 'Test-ItestFilterIsVisible',
-    'Invoke-ItestRoutedGate', 'Invoke-ItestRoutedFilter', 'Invoke-ItestRoutedRuns',
+    'Get-GateKillLine', 'Get-GateKill', 'Get-GateNoRunLine', 'Test-ItestFilterIsVisible', 'Get-RoutedLog',
+    'Invoke-RoutedGate', 'Invoke-ItestRoutedFilter', 'Invoke-ItestRoutedRuns',
     'Invoke-ItestRoutedGroups', 'Invoke-ItestRouted'
 )
 """
@@ -74,7 +74,7 @@ $filterList = @()
 if ($Filters) { $filterList = @($Filters -split ',') }
 $groupList = @()
 if ($GroupNames) { $groupList = @($GroupNames -split ',') }
-exit (Invoke-ItestRouted -Filters $filterList -Since $Since -GroupNames $groupList -Method $Method)
+exit (Invoke-ItestRouted -Filters $filterList -Since $Since -GroupNames $groupList -Method $Method -Engine $Engine)
 """
 )
 

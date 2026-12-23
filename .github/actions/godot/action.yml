@@ -1,0 +1,48 @@
+name: Godot
+description: >-
+  Downloads a Godot release, checks it against the sha256 digest GitHub lists for the asset, extracts it into the
+  runner's temp folder and reports the console executable's full path.
+
+inputs:
+  release:
+    description: >-
+      The Godot release tag, such as 4.8-stable: the archive is Godot_v<release>_win64.exe.zip from the godotengine/godot
+      release of that name.
+    required: true
+  sha256:
+    description: The sha256 digest GitHub lists for that archive.
+    required: true
+
+outputs:
+  path:
+    description: The full path of the extracted console executable, Godot_v<release>_win64_console.exe.
+    value: ${{ steps.download.outputs.path }}
+
+runs:
+  using: composite
+  steps:
+    # The official win64 build (https://github.com/godotengine/godot/releases/tag/<release>), checked against the sha256
+    # digest GitHub lists for the asset.
+    - name: Download Godot
+      id: download
+      shell: pwsh
+      env:
+        GODOT_RELEASE: ${{ inputs.release }}
+        GODOT_SHA256: ${{ inputs.sha256 }}
+      run: |
+        $release = $env:GODOT_RELEASE
+        $url = "https://github.com/godotengine/godot/releases/download/$release/Godot_v$($release)_win64.exe.zip"
+        $dir = Join-Path $env:RUNNER_TEMP "godot-$release"
+        $zip = Join-Path $env:RUNNER_TEMP 'godot.zip'
+        Invoke-WebRequest -Uri $url -OutFile $zip
+        $actual = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash
+        if ($actual -ne $env:GODOT_SHA256) {
+          throw "Godot download $url has sha256 $actual, not $($env:GODOT_SHA256)."
+        }
+        Expand-Archive -LiteralPath $zip -DestinationPath $dir
+        $console = Join-Path $dir "Godot_v$($release)_win64_console.exe"
+        if (-not (Test-Path -LiteralPath $console -PathType Leaf)) {
+          throw "Godot download $url did not extract $console."
+        }
+        Get-ChildItem -LiteralPath $dir -Name
+        "path=$console" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8

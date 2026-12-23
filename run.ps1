@@ -66,6 +66,7 @@ watchdog.
            printing itest-groups' lines; with none selected it prints "itest: no group touched by the changes since
            <ref>" and exits 0. -Since with -Filter is refused with status 2. With -Groups <a,b,...> it runs exactly
            those groups, in their lanes as above, after the check above.
+           -Engine <version> runs the whole thing on a builder with that Godot; see -Engine below.
   itest-csharp  the command the csharp group's gate runs, and a -Filter itest's gate when the filter matches a class of
            the csharp group: the dotnet command's three publishes (as below) run with plain dotnet publish, no gate of
            their own, each to .tmp/dotnet-<name>.log with its time printed, then bin/dotnet laid out, then dotnet test
@@ -154,13 +155,15 @@ watchdog.
            zip. The release workflow runs this command, so a local zip is built as CI builds it.
   gdtest   the bridge's GDScript unit tests (tests/bridge/test_*.gd) in headless Godot (GODOT_PATH, else a
            Godot*console*.exe on PATH). It first imports tests/bridge (godot --headless --path tests/bridge --import,
-           .tmp/gdtest-import.log, ceiling 120 s) when a test script is newer than the last import, so the project's
-           global class list holds every script's class_name, then runs godot --headless --path tests/bridge --script
-           res://run_tests.gd. Each failure prints as "FAIL <file>::<test>: <message>", then
+           .tmp/gdtest-import.log, ceiling 120 s) when the last import was another Godot executable's or version's, did
+           not finish, or a test script is newer, so the project's global class list holds every script's class_name,
+           then runs godot --headless --path tests/bridge --script res://run_tests.gd. Each failure prints as
+           "FAIL <file>::<test>: <message>", then
            "gdtest: <passed> passed, <failed> failed"; on a failure it then prints every FAIL line of the log after the
            tail, under a "gdtest: FAIL lines from .tmp/gdtest.log:" header, or says the log has none. The gate runs
            with --no-markers: a test can make the engine log an error on purpose, which a failure marker would read as
-           the run's own, so run_tests.gd's exit status alone is the verdict; ceiling 60 s
+           the run's own, so run_tests.gd's exit status alone is the verdict; ceiling 60 s. -Engine runs the tests on a
+           builder with that Godot; see -Engine below.
   pytest   the Python tools' tests (tests/tools) under pytest in parallel (-n auto, pytest-xdist), which uv supplies
            together with gdtoolkit; ceiling 120 s
   drive    drives this tree's own server with the tool calls of -Calls <file.json>, a JSON array of
@@ -199,6 +202,14 @@ hands its inner run, since the builder cannot select groups from history it does
 not hold is refused with status 2, "itest -Groups names no group <name>; the groups are <list>.", as is -Groups with
 -Filter or -Since: "itest takes one of -Filter, -Since or -Groups."
 
+-Engine <version> runs gdtest or itest on a builder with that Godot, such as 4.8.0; it never runs on this PC, and needs a
+builder holding that version. An explicit -Engine always goes to a builder, 4.7.2 included; without it the command runs as
+before. Both engines of one worktree share its folder on the builder, .godot included, so runs of one worktree take turns;
+use a worktree per engine to keep .godot and the group logs apart. A routed run's log carries the engine:
+.tmp/itest-gate-<version>.log and .tmp/itest-capture-gate-<version>.log for itest, .tmp/gdtest-gate-<version>.log for
+gdtest. -Engine with any command but gdtest and itest, with itest -InGate, or with a value that is not three dot-separated
+numbers is refused with status 2.
+
 -InGate runs itest in the process it is started in, the inner form of the routed run that itest starts; a run that
 would take a visible-desktop group (capture) is refused with status 2, since this process runs on a hidden desktop.
 
@@ -213,6 +224,9 @@ pwsh run.ps1 itest -Since origin/main
 
 .EXAMPLE
 pwsh run.ps1 test -Filter "*TempDirectoryTests" -Method DisposeRetriesAFileHeldBriefly
+
+.EXAMPLE
+pwsh run.ps1 gdtest -Engine 4.8.0
 
 .EXAMPLE
 pwsh run.ps1 drive -Calls .tmp/calls.json
@@ -237,6 +251,8 @@ param(
     [string]$Calls = '',
 
     [string]$Groups = '',
+
+    [string]$Engine = '',
 
     [switch]$InGate
 )
@@ -663,54 +679,77 @@ function Get-GodotPath {
     throw $missing
 }
 
-# Whether tests/bridge needs importing: no stamp of an earlier import, or a test script newer than it. The stamp is our
-# own file, not the class cache's mtime, because an import that changes no class need not rewrite the cache.
+# What the import stamp records for a Godot executable: its full path and its file version, joined by '|', so a stamp
+# written by another engine in the shared tests/bridge/.godot folder is not the current one.
+function Get-GdtestStampContent {
+    param([Parameter(Mandatory)] [string]$Godot)
+    $item = Get-Item -LiteralPath $Godot
+    return "$($item.FullName)|$($item.VersionInfo.ProductVersion)"
+}
+
+# Whether tests/bridge needs importing: no stamp of an earlier import, a stamp whose content is not the current engine's
+# (tests/bridge/.godot is shared by every engine that runs in one folder, and an empty stamp from before engines were
+# recorded counts as stale once), or a test script newer than it. The stamp is our own file, not the class cache's mtime,
+# because an import that changes no class need not rewrite the cache.
 function Test-GdtestImportStale {
+    param([Parameter(Mandatory)] [string]$Godot)
     if (-not (Test-Path -LiteralPath $gdtestStamp -PathType Leaf)) {
         return $true
     }
     $stamp = Get-Item -LiteralPath $gdtestStamp
+    $content = Get-Content -LiteralPath $gdtestStamp -Raw
+    if ($content -cne (Get-GdtestStampContent -Godot $Godot)) {
+        return $true
+    }
     $scripts = Get-ChildItem -Path $gdtestDir -Filter '*.gd' -File
     $newer = @($scripts | Where-Object { $_.LastWriteTime -gt $stamp.LastWriteTime })
     return $newer.Count -gt 0
 }
 
-# Imports tests/bridge when a test script is newer than the last import, so ProjectSettings' global class list (read
-# from .godot/global_script_class_cache.cfg) holds every test script's class_name and from_json can find a script class
-# by its name. One line and no import when the list is up to date; the stamp is touched after a successful one. Returns
-# 0 when the list is up to date or the import succeeded, else the import's own status.
+# Imports tests/bridge when a test script is newer than the last import or the stamp was not written by this Godot
+# executable, so ProjectSettings' global class list (read from .godot/global_script_class_cache.cfg) holds every test
+# script's class_name and from_json can find a script class by its name. One line and no import when the list is up to
+# date; the stamp is removed before the import's gate starts, so an import that fails, is killed or is interrupted leaves
+# none and the next run of any engine imports again, and it records this executable after a successful one. Returns 0
+# when the list is up to date or the import succeeded, else the import's own status.
 function Invoke-GdtestImport {
-    if (-not (Test-GdtestImportStale)) {
+    $godot = Get-GodotPath
+    if (-not (Test-GdtestImportStale -Godot $godot)) {
         Write-Host 'gdtest: import up to date'
         return 0
     }
+    if (Test-Path -LiteralPath $gdtestStamp -PathType Leaf) {
+        Remove-Item -LiteralPath $gdtestStamp -Force
+    }
     $arguments = @('--headless', '--path', $gdtestDir, '--import')
-    $status = Invoke-Gated -Name 'gdtest-import' -TimeoutSeconds 120 -Program (Get-GodotPath) -Arguments $arguments -Slot light
+    $status = Invoke-Gated -Name 'gdtest-import' -TimeoutSeconds 120 -Program $godot -Arguments $arguments -Slot light
     if ($status -ne 0) {
         return $status
     }
-    Set-Content -LiteralPath $gdtestStamp -Value '' -NoNewline
+    Set-Content -LiteralPath $gdtestStamp -Value (Get-GdtestStampContent -Godot $godot) -NoNewline
     return 0
 }
 
-# Prints every FAIL line of gdtest's log after a failed run, under a header. The tail above is the log's last 15 lines,
-# which end with the watch test's expected "ERROR: shout" backtrace on every run, and stdout and stderr are not kept in
-# time order, so a failure's FAIL lines sit further up. Each line carries the gate's stamp and stream (out for the
-# runner's prints), which are not printed. A log with no FAIL line (a crash, a gate kill) says so, and so does a missing
-# log, never throwing.
+# Prints every FAIL line of gdtest's log after a failed run, under a header naming the log, each line once. The tail
+# above is the log's last 15 lines, which end with the watch test's expected "ERROR: shout" backtrace on every run, and
+# stdout and stderr are not kept in time order, so a failure's FAIL lines sit further up. Each line carries the gate's
+# stamp and stream (out for the runner's prints), which are not printed. A routed gdtest's outer log holds the inner tail
+# and the inner list too, so a FAIL line the log repeats is printed once. A log with no FAIL line (a crash, a gate kill)
+# says so, and so does a missing log, never throwing.
 function Show-GdtestFailures {
     param([Parameter(Mandatory)] [string]$Log)
+    $name = Split-Path -Leaf $Log
     $failures = @()
     if (Test-Path -LiteralPath $Log -PathType Leaf) {
         $pattern = '^(?:\S+ (?:gat|out|err) )?(FAIL .*)$'
         $failures = @(Select-String -LiteralPath $Log -Pattern $pattern -CaseSensitive -ErrorAction SilentlyContinue |
-                ForEach-Object { $_.Matches[0].Groups[1].Value })
+                ForEach-Object { $_.Matches[0].Groups[1].Value } | Select-Object -Unique)
     }
     if ($failures.Count -eq 0) {
-        Write-Host 'gdtest: no FAIL line in .tmp/gdtest.log; read the log for the cause'
+        Write-Host "gdtest: no FAIL line in .tmp/$name; read the log for the cause"
         return
     }
-    Write-Host 'gdtest: FAIL lines from .tmp/gdtest.log:'
+    Write-Host "gdtest: FAIL lines from .tmp/${name}:"
     $failures | ForEach-Object { Write-Host $_ }
 }
 
@@ -1556,20 +1595,66 @@ function Get-ItestRefusal {
     return ''
 }
 
-# One gate a routed itest goes out as, run from the repo root with --cd $root so the inner words keep the relative
-# run.ps1 that .gate/desktop.toml matches letter for letter: -Log is its log, -Ceiling its timeout, in a heavy slot, and
-# -Label names it in the kill line and the no-run line. A gate whose log has no verdict of a run (passed, FAILED or a
-# kill line) ends with "<label>: no test ran: <the gate's not-routed line, or that the log has no passed verdict>", and
-# returns 1 when the gate's status was 0.
-function Invoke-ItestRoutedGate {
+# Why -Engine is refused for this command, or '' when it is not: any command but gdtest and itest, itest -InGate, which
+# runs on the engine its gate gave it, and a value that is not three dot-separated numbers.
+function Get-EngineRefusal {
+    param(
+        [Parameter(Mandatory)] [string]$Command,
+        [Parameter(Mandatory)] [AllowEmptyString()] [string]$Engine,
+        [switch]$InGate
+    )
+    if (-not $Engine) {
+        return ''
+    }
+    if ($Command -notin @('gdtest', 'itest')) {
+        return '-Engine takes gdtest and itest only.'
+    }
+    if ($Command -eq 'itest' -and $InGate) {
+        return 'itest -InGate runs on the engine its gate gave it; pass -Engine to the outer itest.'
+    }
+    if ($Engine -notmatch '^\d+\.\d+\.\d+$') {
+        return "-Engine '$Engine' is not a version such as 4.8.0."
+    }
+    return ''
+}
+
+# The path of a routed run's log: .tmp/<Name>-<Engine>.log when -Engine is given, so runs of two engines in one tree keep
+# their logs apart, else .tmp/<Name>.log as before.
+function Get-RoutedLog {
+    param(
+        [Parameter(Mandatory)] [string]$Name,
+        [Parameter(Mandatory)] [AllowEmptyString()] [string]$Engine
+    )
+    if ($Engine) {
+        return Join-Path $logDir "$Name-$Engine.log"
+    }
+    return Join-Path $logDir "$Name.log"
+}
+
+# One gate a routed run goes out as, run from the repo root with --cd $root so the inner words keep the relative
+# run.ps1 that .gate/desktop.toml matches letter for letter: -Log is its log, -Ceiling its timeout, -Slot its slot,
+# -Engine adds --godot (the gate picks a builder with that engine and sets GODOT_PATH for the run), -NoMarkers takes the
+# gate's failure markers off (gdtest logs engine errors on purpose), and -Label names it in the kill line and the no-run
+# line. A gate whose log has no verdict of a run (passed, FAILED or a kill line) ends with "<label>: no test ran: <the
+# gate's not-routed line, or that the log has no passed verdict>", and returns 1 when the gate's status was 0.
+function Invoke-RoutedGate {
     param(
         [Parameter(Mandatory)] [string[]]$Inner,
         [Parameter(Mandatory)] [string]$Log,
         [Parameter(Mandatory)] [int]$Ceiling,
-        [Parameter(Mandatory)] [string]$Label
+        [Parameter(Mandatory)] [string]$Label,
+        [Parameter(Mandatory)] [ValidateSet('heavy', 'light')] [string]$Slot,
+        [Parameter(Mandatory)] [AllowEmptyString()] [string]$Engine,
+        [switch]$NoMarkers
     )
-    Write-Host "$($Inner -join ' ')  (log: $Log, ceiling: $Ceiling s, slot: heavy)"
-    $gateOptions = @('run', '--cd', $root, '--log', $Log, '--timeout', $Ceiling, '--slot', 'heavy', '--tail', 15)
+    Write-Host "$($Inner -join ' ')  (log: $Log, ceiling: $Ceiling s, slot: $Slot)"
+    $gateOptions = @('run', '--cd', $root, '--log', $Log, '--timeout', $Ceiling, '--slot', $Slot, '--tail', 15)
+    if ($Engine) {
+        $gateOptions += @('--godot', $Engine)
+    }
+    if ($NoMarkers) {
+        $gateOptions += '--no-markers'
+    }
     & $pwshPath -NoProfile -File $gateWrapper @gateOptions -- @Inner | Out-Host
     $status = $LASTEXITCODE
     if ($status -eq 124) {
@@ -1590,20 +1675,21 @@ function Invoke-ItestRoutedGate {
 function Invoke-ItestRoutedFilter {
     param(
         [Parameter(Mandatory)] [string[]]$Filters,
-        [Parameter(Mandatory)] [AllowEmptyString()] [string]$Method
+        [Parameter(Mandatory)] [AllowEmptyString()] [string]$Method,
+        [Parameter(Mandatory)] [AllowEmptyString()] [string]$Engine
     )
     $methodArgs = @()
     if ($Method) {
         $methodArgs = @('-Method', $Method)
     }
     if (Test-ItestFilterIsVisible -Filters $Filters) {
-        $captureLog = Join-Path $logDir 'itest-capture-gate.log'
+        $captureLog = Get-RoutedLog -Name 'itest-capture-gate' -Engine $Engine
         $inner = @('pwsh', '-NoProfile', '-File', 'run.ps1', 'itest-capture', '-Filter', $Filters[0]) + $methodArgs
-        return Invoke-ItestRoutedGate -Inner $inner -Log $captureLog -Ceiling $itestCaptureCeiling -Label 'itest-capture'
+        return Invoke-RoutedGate -Inner $inner -Log $captureLog -Ceiling $itestCaptureCeiling -Label 'itest-capture' -Slot heavy -Engine $Engine
     }
-    $gateLog = Join-Path $logDir 'itest-gate.log'
+    $gateLog = Get-RoutedLog -Name 'itest-gate' -Engine $Engine
     $inner = @('pwsh', '-NoProfile', '-File', 'run.ps1', 'itest', '-InGate', '-Filter', $Filters[0]) + $methodArgs
-    return Invoke-ItestRoutedGate -Inner $inner -Log $gateLog -Ceiling $itestRoutedCeiling -Label 'itest'
+    return Invoke-RoutedGate -Inner $inner -Log $gateLog -Ceiling $itestRoutedCeiling -Label 'itest' -Slot heavy -Engine $Engine
 }
 
 # The up-to-two gate runs a split set of groups goes out as: the hidden ones as run.ps1 itest -InGate -Groups, then,
@@ -1612,18 +1698,20 @@ function Invoke-ItestRoutedFilter {
 function Invoke-ItestRoutedRuns {
     param(
         [Parameter(Mandatory)] [AllowEmptyCollection()] [string[]]$Hidden,
-        [Parameter(Mandatory)] [AllowEmptyCollection()] [string[]]$Visible
+        [Parameter(Mandatory)] [AllowEmptyCollection()] [string[]]$Visible,
+        [Parameter(Mandatory)] [AllowEmptyString()] [string]$Engine
     )
     $status = 0
     if ($Hidden.Count -gt 0) {
-        $gateLog = Join-Path $logDir 'itest-gate.log'
+        $gateLog = Get-RoutedLog -Name 'itest-gate' -Engine $Engine
         $inner = @('pwsh', '-NoProfile', '-File', 'run.ps1', 'itest', '-InGate', '-Groups', ($Hidden -join ','))
-        $status = Invoke-ItestRoutedGate -Inner $inner -Log $gateLog -Ceiling $itestRoutedCeiling -Label 'itest'
+        $status = Invoke-RoutedGate -Inner $inner -Log $gateLog -Ceiling $itestRoutedCeiling -Label 'itest' -Slot heavy -Engine $Engine
     }
     if ($Visible.Count -gt 0) {
-        $captureLog = Join-Path $logDir 'itest-capture-gate.log'
+        $captureLog = Get-RoutedLog -Name 'itest-capture-gate' -Engine $Engine
         $inner = @('pwsh', '-NoProfile', '-File', 'run.ps1', 'itest-capture')
-        $visibleStatus = Invoke-ItestRoutedGate -Inner $inner -Log $captureLog -Ceiling $itestCaptureCeiling -Label 'itest-capture'
+        $visibleStatus = Invoke-RoutedGate -Inner $inner -Log $captureLog -Ceiling $itestCaptureCeiling `
+            -Label 'itest-capture' -Slot heavy -Engine $Engine
         if ($status -eq 0) {
             $status = $visibleStatus
         }
@@ -1637,7 +1725,8 @@ function Invoke-ItestRoutedRuns {
 function Invoke-ItestRoutedGroups {
     param(
         [Parameter(Mandatory)] [AllowEmptyString()] [string]$Since,
-        [Parameter(Mandatory)] [AllowEmptyCollection()] [string[]]$GroupNames
+        [Parameter(Mandatory)] [AllowEmptyCollection()] [string[]]$GroupNames,
+        [Parameter(Mandatory)] [AllowEmptyString()] [string]$Engine
     )
     $routedGroups = $GroupNames
     if ($Since) {
@@ -1656,22 +1745,25 @@ function Invoke-ItestRoutedGroups {
     }
     $hidden = @($itestGroups.Keys | Where-Object { $routedGroups -contains $_ -and $itestVisibleGroups -notcontains $_ })
     $visible = @($itestGroups.Keys | Where-Object { $routedGroups -contains $_ -and $itestVisibleGroups -contains $_ })
-    return Invoke-ItestRoutedRuns -Hidden $hidden -Visible $visible
+    return Invoke-ItestRoutedRuns -Hidden $hidden -Visible $visible -Engine $Engine
 }
 
 # The itest command as up to two heavy gate runs, which the gate routes to the builder: the hidden groups as run.ps1
 # itest -InGate -Groups (.tmp/itest-gate.log, ceiling 1800 s), then the visible-desktop group as run.ps1 itest-capture
-# (.tmp/itest-capture-gate.log, its ceiling); the lanes' gates inside them run without slots. The builder's copy of the
-# repo cannot see this repo's history, so -Since's groups are selected here, itest-groups' lines printed, and the inner
-# runs get them as -Groups in table order. -Filter of a capture class goes out as itest-capture -Filter, of a hidden
-# group's class as itest -InGate -Filter. Arguments refused with no build are refused here first, status 2. Returns the
-# first non-zero status of the runs in that order, else 0.
+# (.tmp/itest-capture-gate.log, its ceiling); the lanes' gates inside them run without slots. -Engine adds --godot to
+# each gate (and the engine to its log name, Get-RoutedLog), so the gate picks a builder with that engine; without it
+# the gate uses the repo's pinned Godot. The builder's copy of the repo cannot see this repo's history, so
+# -Since's groups are selected here, itest-groups' lines printed, and the inner runs get them as -Groups in table order.
+# -Filter of a capture class goes out as itest-capture -Filter, of a hidden group's class as itest -InGate -Filter.
+# Arguments refused with no build are refused here first, status 2. Returns the first non-zero status of the runs in that
+# order, else 0.
 function Invoke-ItestRouted {
     param(
         [Parameter(Mandatory)] [AllowEmptyCollection()] [string[]]$Filters,
         [Parameter(Mandatory)] [AllowEmptyString()] [string]$Since,
         [Parameter(Mandatory)] [AllowEmptyCollection()] [string[]]$GroupNames,
-        [Parameter(Mandatory)] [AllowEmptyString()] [string]$Method
+        [Parameter(Mandatory)] [AllowEmptyString()] [string]$Method,
+        [Parameter(Mandatory)] [AllowEmptyString()] [string]$Engine
     )
     $refusal = Get-ItestRefusal -Filters $Filters -Since $Since -GroupNames $GroupNames -Method $Method
     if ($refusal) {
@@ -1679,9 +1771,9 @@ function Invoke-ItestRouted {
         return 2
     }
     if ($Filters.Count -gt 0) {
-        return Invoke-ItestRoutedFilter -Filters $Filters -Method $Method
+        return Invoke-ItestRoutedFilter -Filters $Filters -Method $Method -Engine $Engine
     }
-    return Invoke-ItestRoutedGroups -Since $Since -GroupNames $GroupNames
+    return Invoke-ItestRoutedGroups -Since $Since -GroupNames $GroupNames -Engine $Engine
 }
 
 # Whether a run of these groups takes a visible-desktop group, which only the separate run.ps1 itest-capture can run.
@@ -2009,6 +2101,14 @@ if (-not [string]::IsNullOrWhiteSpace($Calls)) {
     $Calls = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Calls)
 }
 
+# -Engine is refused before anything runs, for a command other than gdtest and itest, for itest -InGate, and for a value
+# that is not a version.
+$engineRefusal = Get-EngineRefusal -Command $Command -Engine $Engine -InGate:$InGate
+if ($engineRefusal) {
+    [Console]::Error.WriteLine($engineRefusal)
+    exit 2
+}
+
 # Every command runs from the repo root, so dotnet and the gate find the solution and the tools from any folder; the
 # finally gives the caller its location back after an exit, a failure or a gate kill alike.
 Push-Location -LiteralPath $root
@@ -2045,7 +2145,7 @@ try {
             if ($InGate) {
                 exit (Invoke-Itest -Filters $filterClasses -Since $Since -GroupNames $groupNames -Method $Method)
             }
-            exit (Invoke-ItestRouted -Filters $filterClasses -Since $Since -GroupNames $groupNames -Method $Method)
+            exit (Invoke-ItestRouted -Filters $filterClasses -Since $Since -GroupNames $groupNames -Method $Method -Engine $Engine)
         }
         'itest-groups' {
             exit (Invoke-ItestGroupSelection -Since $Since).Status
@@ -2080,6 +2180,15 @@ try {
             exit (Invoke-Package)
         }
         'gdtest' {
+            if ($Engine) {
+                $gateLog = Get-RoutedLog -Name 'gdtest-gate' -Engine $Engine
+                $inner = @('pwsh', '-NoProfile', '-File', 'run.ps1', 'gdtest')
+                $status = Invoke-RoutedGate -Inner $inner -Log $gateLog -Ceiling 300 -Label 'gdtest' -Slot light -Engine $Engine -NoMarkers
+                if ($status -ne 0) {
+                    Show-GdtestFailures -Log $gateLog
+                }
+                exit $status
+            }
             $import = Invoke-GdtestImport
             if ($import -ne 0) {
                 exit $import

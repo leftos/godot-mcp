@@ -29,10 +29,10 @@ FIRST = "FAIL test_dormant.gd::test_a: expected 1"
 SECOND = "FAIL test_dormant.gd: parse error"
 
 
-def _show(tmp_path: Path, log_lines: list[str] | None) -> list[str]:
+def _show(tmp_path: Path, log_lines: list[str] | None, log_name: str = "gdtest.log") -> list[str]:
     driver = tmp_path / "driver.ps1"
     driver.write_text(DRIVER, encoding="utf-8", newline="\n")
-    log = tmp_path / "gdtest.log"
+    log = tmp_path / log_name
     if log_lines is not None:
         log.write_text("\n".join(log_lines) + "\n", encoding="utf-8", newline="\n")
 
@@ -72,6 +72,29 @@ def test_a_stamped_log_with_no_fail_line_says_so(tmp_path: Path) -> None:
 
 def test_a_missing_log_says_so(tmp_path: Path) -> None:
     assert _show(tmp_path, None) == [NO_FAIL]
+
+
+def test_a_repeated_fail_line_is_printed_once(tmp_path: Path) -> None:
+    lines = [f"{STAMP} out {FIRST}", f"{STAMP} out {SECOND}", f"{STAMP} out {FIRST}"]
+
+    assert _show(tmp_path, lines) == [HEADER, FIRST, SECOND]
+
+
+def test_another_logs_name_is_named_in_the_header(tmp_path: Path) -> None:
+    lines = [f"{STAMP} out {FIRST}"]
+
+    assert _show(tmp_path, lines, log_name="gdtest-gate-4.8.0.log") == [
+        "gdtest: FAIL lines from .tmp/gdtest-gate-4.8.0.log:",
+        FIRST,
+    ]
+
+
+def test_another_logs_name_is_named_when_it_has_no_fail_line(tmp_path: Path) -> None:
+    lines = [f"{STAMP} out gdtest: 848 passed, 0 failed"]
+
+    assert _show(tmp_path, lines, log_name="gdtest-gate-4.8.0.log") == [
+        "gdtest: no FAIL line in .tmp/gdtest-gate-4.8.0.log; read the log for the cause"
+    ]
 
 
 # Prints each Invoke-Gated command run.ps1 gives the name 'gdtest', as PowerShell parsed it: one line per call, its

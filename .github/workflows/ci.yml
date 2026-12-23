@@ -32,3 +32,28 @@ jobs:
         # The checkout above is the commit this workflow runs from, so ./ resolves as $/ would; actionlint 1.7.12 rejects $/
         # (https://github.com/rhysd/actionlint/issues/711).
         uses: ./.github/actions/gates # zizmor: ignore[self-repository]
+
+  gdtest-godot-4-8:
+    name: gdtest on Godot 4.8
+    runs-on: windows-2025
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download Godot 4.8
+        id: godot
+        uses: ./.github/actions/godot # zizmor: ignore[self-repository]
+        with:
+          release: 4.8-stable
+          sha256: a7e86c1dcbf8a1846f5f26c3d35a2bdd222459b5fc74c52f13f4422941e38001
+
+      - name: GDScript unit tests
+        shell: pwsh
+        env:
+          GODOT_PATH: ${{ steps.godot.outputs.path }}
+        run: ./run.ps1 gdtest

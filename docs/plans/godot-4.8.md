@@ -38,12 +38,12 @@ Each is an orchestrator decision, open to the owner.
 
 1. Now, side by side, each green on 4.7.2 with a test for each version's behaviour: GMCP-668 (helper loader), GMCP-669 (.csproj guard), GMCP-673 (tabs), GMCP-671 (editor noise), GMCP-672 (scroll and window), GMCP-674 (right-to-left lists), GMCP-675 (monitor) and GMCP-676 (multi-line values).
 2. GMCP-670 (child processes) after GMCP-645 (keep a refused leftover's wait-rights handle), which rewrites the same code.
-3. GMCP-667 (run the tests on a chosen Godot version) once the builder has 4.8. Its first full run on 4.8 decides what else is needed.
+3. GMCP-667 (run the tests on a chosen Godot version). Its first full run on 4.8 decides what else is needed.
 4. GMCP-677 (messages, README, skill and decisions) last, when both versions are green, with the reply to airport-life.
 
 ## Tests
 
-The GDScript tests run on this PC, so a bridge or headless fix is seen red on 4.8 first: `GODOT_PATH` set to the 4.8 console build, then `pwsh run.ps1 gdtest`. The integration tests run on the builder, which has 4.7.2 only until gate's inbox request for 4.8 is done.
+The GDScript tests run on this PC, so a bridge or headless fix is seen red on 4.8 first: `GODOT_PATH` set to the 4.8 console build, then `pwsh run.ps1 gdtest`. The integration tests run on a builder; both builders hold 4.7.2 and 4.8.0, and `-Engine` picks one per run (`pwsh run.ps1 itest -Engine 4.8.0`; [DEVELOPMENT.md](../DEVELOPMENT.md#commands)).
 
 A change to the bridge, the headless scripts, the C# helper or launching runs its integration tests on both versions. A release runs the full suite on both.
 
