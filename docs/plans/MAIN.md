@@ -5,7 +5,6 @@
 ## Do first
 
 - [!] GMCP-592 Find the unit test that flaked in CI run 42982648818 · release vNext — Urgent · Singles
-- [ ] GMCP-665 Support Godot 4.8 · release vNext — High · Singles
 
 ## Ideas from the survey and the projects
 
@@ -34,7 +33,7 @@
 
 ## Singles
 
-### Tests and the itest harness (14/39 done)
+### Tests and the itest harness (15/39 done)
 - [ ] GMCP-82 Let run.ps1 drive run twice in one tree under its own log names
 - [ ] GMCP-103 Map scratch fixture changes to the scratch itest group alone
 - [ ] GMCP-159 itest: move scratch and reads out of the timing lane
@@ -43,7 +42,6 @@
 - [ ] GMCP-165 itest headless: reuse one probe copy and warm host per class
 - [ ] GMCP-217 run.ps1: spell gated test commands so they route to the builder from a worktree
 - [ ] GMCP-241 ScratchCSharpStateTests: warm the C# helper before the first C# until, as CSharpStateTests now does
-- [/] GMCP-244 Turn the remaining must-beat wall-clock bounds in lifecycle, time, TempDirectory and GodotRun into hang guards · release vNext
 - [ ] GMCP-257 Run every teardown step in RegistryHarness and HangProbeTests when an earlier one throws
 - [ ] GMCP-262 Upload .tmp logs as a CI artifact when the job fails
 - [ ] GMCP-275 prek: run independent hooks in parallel priority groups
@@ -182,23 +180,21 @@
 - [ ] GMCP-587 Split the two bridge scripts that sit at gdlint's file length limit
 - [ ] GMCP-627 call_method: itests for a refused callv and for an inner propagate_call refusal through real engine text
 - [ ] GMCP-635 Scratch runner: let a slowed but correct game pass its paced steps and untils with a stall guard on the game's clock · release vNext+1
-- [ ] GMCP-636 validate shaders: include-path case, uid includes, a scene's shader errors twice, and preprocessor hints · release vNext+1
-- [/] GMCP-645 stop_project re-stop: keep a refused leftover's wait-rights handle through the wait instead of reopening it by pid · release vNext
+- [ ] GMCP-636 validate shaders: include-path case, uid includes, a scene's shader errors twice, and preprocessor hints · release vNext
 - [ ] GMCP-646 prepare off: stop running the stale-assembly check on scratch scenes' and the preview's own launches · release vNext+1
 - [ ] GMCP-650 run_scratches: read capture.steps number tokens as options.steps does (3.0 is step 3)
 - [ ] GMCP-652 batch_drive summary: keep raised calls nested in start and then
 - [ ] GMCP-656 scratch protocol: an optional settle query so a second PlayStep is refused naming the running step · release vNext+1
 - [ ] GMCP-663 Launcher: name the install command when the pointer or its server is missing
 - [ ] GMCP-664 Refuse a relative projectPath instead of resolving it against the server's working folder
-- [/] GMCP-667 Run gdtest and the integration tests on a chosen Godot version, 4.7.2 or 4.8 (sub-issue of GMCP-665) · release vNext
-- [ ] GMCP-670 Stop: find the processes a 4.8 game started, which now outlive its console wrapper (sub-issue of GMCP-665) · release vNext
-- [ ] GMCP-677 Say Godot 4.7 and 4.8 are supported: messages, README, skill and decisions (sub-issue of GMCP-665) · release vNext
 - [ ] GMCP-666 Scratch command line: --capture-folder to keep step shots, as options.capture.folder does
-- [ ] GMCP-680 scroll by pan on Godot 4.8: scale it in a container with several SubViewports and in a window embedded in one · release vNext+1
-- [ ] GMCP-682 The listing of a quit game's leftover processes drops some that still hold the folder · release vNext+1
-- [ ] GMCP-683 A stop that kills a game does not wait for or remember the processes that game started · release vNext+1
-- [ ] GMCP-684 stop_project on a folder with a live or named session ignores what its stopped sessions left · release vNext+1
-- [ ] GMCP-685 A restart during a second stop's collection could have its new game killed · release vNext+1
+- [ ] GMCP-680 scroll by pan on Godot 4.8: scale it in a container with several SubViewports and in a window embedded in one · release vNext
+- [ ] GMCP-682 The listing of a quit game's leftover processes drops some that still hold the folder · release vNext
+- [ ] GMCP-683 A stop that kills a game does not wait for or remember the processes that game started · release vNext
+- [ ] GMCP-684 stop_project on a folder with a live or named session ignores what its stopped sessions left · release vNext
+- [ ] GMCP-685 A restart during a second stop's collection could have its new game killed · release vNext
+- [ ] GMCP-687 fired: the disabled-button warning can be wrong on Godot 4.8, where such a press may still fire pressed · release vNext
+- [ ] GMCP-688 Scratch user data stays behind when a program a 4.8 game started still holds it at the game's exit · release vNext
 
 ## Docs
 
@@ -209,7 +205,3 @@
 - [ ] GMCP-410 Create docs/agents/orchestrator.md and move the profile's orchestration rules into it (CC-567)
 - [ ] GMCP-411 Durable docs: drop counts and this repo's path:line references, pointing by symbol, heading or test name
 - [ ] GMCP-651 Docs: split the Markdown lines over 500 characters
-
-## Design files
-
-- [godot-4.8.md](godot-4.8.md) — GMCP-665
