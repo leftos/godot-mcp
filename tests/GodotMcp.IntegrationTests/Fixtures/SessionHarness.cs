@@ -18,10 +18,11 @@ internal sealed class SessionHarness : IAsyncDisposable
     /// <summary>A guard a passing run never reaches: how long a killed game gets to let go of its project folder.</summary>
     private static readonly TimeSpan HangGuard = TimeSpan.FromMinutes(2);
 
-    // The listener's clock is wall time, so the ceiling texts the timing-lane tests assert do not change under another build's
-    // load; the unit tests cover the load on fakes. The bounds a starved game must not be held to are named where they are
-    // set below: a launch's handshake and an attach's wait run load-adjusted, and the warm host's request floor and the
-    // stop's graces are hang guards.
+    // The listener's clock, wall time, unless the harness keeps the production graces, which count on LoadClock.Shared as the
+    // server's own do. On wall time the ceiling texts the timing-lane tests assert do not change under another build's load; the
+    // unit tests cover the load on fakes. The bounds a starved game must not be held to are named where they are set below: a
+    // launch's handshake and an attach's wait run load-adjusted, and the warm host's request floor, a stop's silence wait and
+    // its graces are hang guards. The harness disposes this clock and never the shared one, which the whole process uses.
     private readonly LoadClock _wallClock = new(TimeProvider.System, new NoLoadSource());
 
     // The listener's log goes to stderr, as the server's own does, so a group's log keeps what the listener refused and
@@ -47,21 +48,21 @@ internal sealed class SessionHarness : IAsyncDisposable
     /// (<see cref="SessionRegistry.LaunchesUnfocused"/>); the harness then restores each behind the user's windows.
     /// </param>
     /// <param name="productionGraces">
-    /// Whether a stop keeps the server's own exit and teardown graces, for the tests of the grace kill itself; else each is a
-    /// hang guard in minutes.
+    /// Whether a stop keeps the server's own exit and teardown graces, counted on the server's load-adjusted clock
+    /// (<see cref="LoadClock.Shared"/>), for the tests of the grace kill itself; else each is a hang guard in minutes and the
+    /// registry's clock is wall time.
     /// </param>
     /// <param name="scratchUntilGuard">
     /// A scratch until's hang guard (<see cref="SessionRegistry.ScratchUntilGuard"/>), for the tests of an until that never
     /// holds; null gives the harness's 10 min one.
     /// </param>
     /// <param name="silenceWait">
-    /// The time a stop's ping gives the game to answer (<see cref="SessionRegistry.SilenceWait"/>), on the harness's wall-time
-    /// registry clock, for the tests of a stuck game's kill; null gives the server's own 2 s with
-    /// <paramref name="productionGraces"/>, else a 1 min hang guard.
+    /// The time a stop's ping gives the game to answer (<see cref="SessionRegistry.SilenceWait"/>), on the harness's registry
+    /// clock, for the tests of a stuck game's kill; null gives a 1 min hang guard, with <paramref name="productionGraces"/> too.
     /// </param>
     public SessionHarness(bool launchesUnfocused, bool productionGraces, TimeSpan? scratchUntilGuard = null, TimeSpan? silenceWait = null)
     {
-        _listener = new(_logging.CreateLogger<BridgeListener>()) { Clock = _wallClock };
+        _listener = new(_logging.CreateLogger<BridgeListener>()) { Clock = productionGraces ? LoadClock.Shared : _wallClock };
         Sessions = new SessionRegistry(_listener, NullLogger<GodotSession>.Instance)
         {
             LaunchClock = LoadClock.Shared,
@@ -92,10 +93,9 @@ internal sealed class SessionHarness : IAsyncDisposable
             // test that launches a game carries (TestTimeouts.OwnLaunchMs).
             ExitGrace = productionGraces ? SessionRegistry.DefaultExitGrace : TimeSpan.FromMinutes(1),
             TeardownGrace = productionGraces ? SessionRegistry.DefaultTeardownGrace : TimeSpan.FromMinutes(1),
-            // A hang guard in minutes, not a bound a starved game must beat to answer a stop's ping: the listener's clock is wall
-            // time, and a game judged silent is killed. It is under the xUnit hang guard a test that launches a game carries
-            // (TestTimeouts.OwnLaunchMs).
-            SilenceWait = silenceWait ?? (productionGraces ? HangProbe.PingTimeout : TimeSpan.FromMinutes(1)),
+            // A hang guard in minutes, not a bound a starved game must beat to answer a stop's ping: a game judged silent is killed.
+            // It is under the xUnit hang guard a test that launches a game carries (TestTimeouts.OwnLaunchMs).
+            SilenceWait = silenceWait ?? TimeSpan.FromMinutes(1),
             LaunchesUnfocused = launchesUnfocused,
             // A test run records its folders in the harness's own list, leaving the user's list untouched.
             OverrideFolders = new OverrideFolders(_temp.Combine("override-folders.txt"), Console.Error),

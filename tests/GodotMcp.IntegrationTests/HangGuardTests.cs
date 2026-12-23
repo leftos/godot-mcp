@@ -1,5 +1,6 @@
 using System.Reflection;
 using GodotMcp.IntegrationTests.Fixtures;
+using GodotMcp.Server.Session;
 
 namespace GodotMcp.IntegrationTests;
 
@@ -20,6 +21,22 @@ public sealed class HangGuardTests
             $"These tests set an xUnit Timeout below the {TestTimeouts.OwnLaunchMs} ms hang guard a launch, restart or reset can "
                 + $"outlast: {string.Join(", ", shortBounded)}"
         );
+    }
+
+    [Fact]
+    public async Task TheHarnessGivesAStopsPingAMinuteUnderProductionGraces()
+    {
+        await using SessionHarness harness = new(launchesUnfocused: false, productionGraces: true);
+
+        Assert.Equal(TimeSpan.FromMinutes(1), harness.Sessions.SilenceWait);
+    }
+
+    [Fact]
+    public async Task TheProductionGracesHarnessCountsItsGracesOnTheLoadClock()
+    {
+        await using SessionHarness harness = new(launchesUnfocused: false, productionGraces: true);
+
+        Assert.Same(LoadClock.Shared, harness.Sessions.Clock);
     }
 
     /// <summary>Every test method whose own Timeout is below <see cref="TestTimeouts.OwnLaunchMs"/>, as "Class.Method (ms)".</summary>

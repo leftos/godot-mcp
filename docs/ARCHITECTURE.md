@@ -311,7 +311,7 @@ The server's own work is its own CPU plus that of a job object (`OwnWork`) that 
 
 The integration tests' `SessionHarness` runs its requests' and tools' ceilings on a wall-time clock, so another build loading the machine cannot move a short ceiling into its backstop and change the text a test asserts, and sets the registry's `LaunchClock` to the load-adjusted clock, so a launch's handshake and an attach's wait for its game wait out the load as they do in the server (`LaunchClock` is `Clock` unless set).
 
-It also sets `HeadlessCeilingFloor` (zero by default), which raises a warm headless host's request ceiling to at least that floor, to 10 minutes, and both stop graces (`ExitGrace`, `TeardownGrace`) to 1 minute, as hang guards; the `productionGraces` constructor argument keeps the defaults for `SessionStopTests`, which asserts the 3 s text.
+It also sets `HeadlessCeilingFloor` (zero by default), which raises a warm headless host's request ceiling to at least that floor, to 10 minutes, and both stop graces (`ExitGrace`, `TeardownGrace`) and the stop's `SilenceWait` to 1 minute, as hang guards. The `productionGraces` constructor argument keeps the default graces, counted on `LoadClock.Shared` as the server counts them, for `SessionStopTests`, which asserts the 3 s text.
 
 It also sets the registry's `HandshakeTimeout` (the server's 15 s unless set) to 2 minutes, for a launch and a warm headless host's hello alike: the gate runs the test host, the console wrapper and the game's early boot at BelowNormal, where a Normal-priority load on every core stops them, so the 15 s handshake's 75 s wall-time backstop (5 times its budget) would fail a launch the machine merely starved.
 

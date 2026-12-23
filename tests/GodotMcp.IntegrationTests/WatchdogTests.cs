@@ -22,24 +22,26 @@ public sealed partial class WatchdogTests : IAsyncDisposable
     private static readonly string BlockMainThread = $"OS.delay_msec({2 * TestTimeoutMs})\n\treturn true";
     private readonly ProbeProject _probe = new();
 
-    // Its game blocks its main thread for 30 min, so the stop must judge it silent at the server's own 2 s.
+    // For the tests whose game blocks its main thread for 30 min: the stop must judge it silent at the server's own 2 s.
     private readonly SessionHarness _harness = new(launchesUnfocused: false, productionGraces: false, silenceWait: HangProbe.PingTimeout);
-    private readonly RuntimeTools _tools;
 
-    public WatchdogTests() => _tools = new RuntimeTools(_harness.Sessions, TestCSharp.Unused());
+    // For the tests whose game is healthy: the stop's ping waits a hang guard in minutes, so a starved game is never killed as
+    // silent.
+    private readonly SessionHarness _patient = new(launchesUnfocused: false, productionGraces: false);
 
     public async ValueTask DisposeAsync()
     {
         await _harness.DisposeAsync();
+        await _patient.DisposeAsync();
         _probe.Dispose();
     }
 
     [Fact(Timeout = TestTimeoutMs)]
     public async Task AStuckMainThreadIsReportedAsStuck()
     {
-        LaunchResult launched = await LaunchAsync(TestContext.Current.CancellationToken);
+        LaunchResult launched = await LaunchAsync(_harness, TestContext.Current.CancellationToken);
 
-        McpException timedOut = await Assert.ThrowsAsync<McpException>(() => RunScriptAsync(BlockMainThread, 2000));
+        McpException timedOut = await Assert.ThrowsAsync<McpException>(() => RunScriptAsync(_harness, BlockMainThread, 2000));
 
         Assert.StartsWith(
             "'run_script' timed out after 2000 ms and the game did not answer a ping within 2 s: its main thread is stuck.\nProcess ",
@@ -61,10 +63,10 @@ public sealed partial class WatchdogTests : IAsyncDisposable
     [Fact(Timeout = TestTimeoutMs)]
     public async Task ASlowScriptOnALiveThreadIsStopped()
     {
-        await LaunchAsync(TestContext.Current.CancellationToken);
+        await LaunchAsync(_patient, TestContext.Current.CancellationToken);
 
         McpException timedOut = await Assert.ThrowsAsync<McpException>(() =>
-            RunScriptAsync("await scene_tree.create_timer(10.0).timeout\n\treturn true", 1000)
+            RunScriptAsync(_patient, "await scene_tree.create_timer(10.0).timeout\n\treturn true", 1000)
         );
 
         Assert.Equal(
@@ -79,10 +81,10 @@ public sealed partial class WatchdogTests : IAsyncDisposable
     public async Task StopKillsAStuckGameAtOnce()
     {
         CancellationToken cancellation = TestContext.Current.CancellationToken;
-        await LaunchAsync(TestContext.Current.CancellationToken);
+        await LaunchAsync(_harness, TestContext.Current.CancellationToken);
 
         // The timed-out call's own probe proves the main thread is inside the delay before stop is asked.
-        McpException timedOut = await Assert.ThrowsAsync<McpException>(() => RunScriptAsync(BlockMainThread, 1000));
+        McpException timedOut = await Assert.ThrowsAsync<McpException>(() => RunScriptAsync(_harness, BlockMainThread, 1000));
         Assert.Contains("its main thread is stuck", timedOut.Message, StringComparison.Ordinal);
         StopResult stopped = await _harness.Sessions.StopAsync(null, cancellation);
 
@@ -97,8 +99,8 @@ public sealed partial class WatchdogTests : IAsyncDisposable
     public async Task StopReturnsOnlyOnceAKilledGameHasLetGoOfItsFolder()
     {
         CancellationToken cancellation = TestContext.Current.CancellationToken;
-        await LaunchAsync(cancellation);
-        McpException timedOut = await Assert.ThrowsAsync<McpException>(() => RunScriptAsync(BlockMainThread, 1000));
+        await LaunchAsync(_harness, cancellation);
+        McpException timedOut = await Assert.ThrowsAsync<McpException>(() => RunScriptAsync(_harness, BlockMainThread, 1000));
         Assert.Contains("its main thread is stuck", timedOut.Message, StringComparison.Ordinal);
 
         StopResult stopped = await _harness.Sessions.StopAsync(null, cancellation);
@@ -113,23 +115,24 @@ public sealed partial class WatchdogTests : IAsyncDisposable
     [Fact(Timeout = TestTimeoutMs)]
     public async Task StopOfAHealthyGameStillQuitsGracefully()
     {
-        await LaunchAsync(TestContext.Current.CancellationToken);
+        await LaunchAsync(_patient, TestContext.Current.CancellationToken);
 
-        StopResult stopped = await _harness.Sessions.StopAsync(null, TestContext.Current.CancellationToken);
+        StopResult stopped = await _patient.Sessions.StopAsync(null, TestContext.Current.CancellationToken);
 
         Assert.False(stopped.Killed);
-        Assert.False(_harness.Sessions.GetDebugOutput(null, 1, null).Running);
+        Assert.False(_patient.Sessions.GetDebugOutput(null, 1, null).Running);
     }
 
     [GeneratedRegex(@"\nProcess (?<pid>\d+): (?<cpu>\d+) ms CPU over 1 s, \d+ threads, main thread (?<state>\w+)(/\w+)?\.\n")]
     private static partial Regex ProcessLine();
 
-    private Task<LaunchResult> LaunchAsync(CancellationToken cancellation) =>
-        _harness.Sessions.LaunchAsync(new LaunchRequest(_probe.Directory, null, [], [], true, false, Prepare: true), null, cancellation);
+    private Task<LaunchResult> LaunchAsync(SessionHarness harness, CancellationToken cancellation) =>
+        harness.Sessions.LaunchAsync(new LaunchRequest(_probe.Directory, null, [], [], true, false, Prepare: true), null, cancellation);
 
-    private Task<string> RunScriptAsync(string body, int timeoutMs)
+    private static Task<string> RunScriptAsync(SessionHarness harness, string body, int timeoutMs)
     {
+        RuntimeTools tools = new(harness.Sessions, TestCSharp.Unused());
         string script = $"extends RefCounted\n\n\nfunc execute(scene_tree: SceneTree) -> Variant:\n\t{body}\n";
-        return _tools.RunScriptAsync(script, timeoutMs, cancellationToken: TestContext.Current.CancellationToken);
+        return tools.RunScriptAsync(script, timeoutMs, cancellationToken: TestContext.Current.CancellationToken);
     }
 }

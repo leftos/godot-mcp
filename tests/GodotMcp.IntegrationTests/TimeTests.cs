@@ -1846,19 +1846,16 @@ public sealed class TimeTests(SharedProbeSession shared) : IAsyncLifetime, IClas
     [Fact(Timeout = TestTimeoutMs)]
     public async Task CaptureFramesFollowsTimeScale()
     {
+        CancellationToken cancellation = TestContext.Current.CancellationToken;
+        await AddTimeProbeAsync(cancellation);
+        CaptureFramesOptions options = new(Call: new MethodCall("TimeProbe", "start_clock"));
         await FrameAsync("time_scale", scale: 8);
         try
         {
-            var watch = Stopwatch.StartNew();
-            JsonObject captured = await CaptureFramesAsync([8.0], null, TestContext.Current.CancellationToken);
-            watch.Stop();
+            JsonObject captured = await CaptureFramesAsync([8.0], options, cancellation);
 
-            JsonNode point = Assert.Single(captured["points"]!.AsArray())!;
-            Assert.True(point["gameSeconds"]!.GetValue<double>() >= 8.0, captured.ToJsonString());
-            Assert.True(
-                watch.Elapsed < TimeSpan.FromSeconds(8),
-                $"8 s of game time at time_scale 8 took {watch.Elapsed}; ignoring time_scale takes at least 8 s"
-            );
+            await AssertPointCountsTheProbesClockAsync(captured, 8.0);
+            Assert.Equal(8.0, (await RunAsync("return Engine.time_scale")).GetValue<double>());
         }
         finally
         {
@@ -1869,19 +1866,30 @@ public sealed class TimeTests(SharedProbeSession shared) : IAsyncLifetime, IClas
     [Fact(Timeout = TestTimeoutMs)]
     public async Task WaitForGameMsFollowsTimeScale()
     {
+        CancellationToken cancellation = TestContext.Current.CancellationToken;
+        await AddTimeProbeAsync(cancellation);
+        WaitOptions options = new(
+            Call: new MethodCall("TimeProbe", "start_clock"),
+            Then: new WaitThen(Call: new MethodCall("TimeProbe", "record_then"))
+        );
         await FrameAsync("time_scale", scale: 4);
         try
         {
-            var watch = Stopwatch.StartNew();
-            JsonObject waited = await WaitAsync(new WaitCondition(GameMs: 4000), TestContext.Current.CancellationToken);
-            watch.Stop();
+            IEnumerable<ContentBlock> blocks = await _tools.WaitForAsync(
+                new WaitCondition(GameMs: 4000),
+                null,
+                options,
+                cancellationToken: cancellation
+            );
+            JsonObject waited = JsonNode.Parse(Text(blocks))!.AsObject();
 
+            // The probe sums the scaled delta of the same frames, so at the met frame both clocks hold the same whole milliseconds.
             Assert.True(waited["met"]!.GetValue<bool>(), waited.ToJsonString());
             Assert.True(waited["value"]!.GetValue<double>() >= 4000, waited.ToJsonString());
-            Assert.True(
-                watch.Elapsed < TimeSpan.FromSeconds(4),
-                $"4 s of game time at time_scale 4 took {watch.Elapsed}; ignoring time_scale takes at least 4 s"
-            );
+            long met = waited["then"]!["frame"]!.GetValue<long>();
+            JsonNode probeMs = await RunAsync($"return floori({Probe}.clock_at({met}) * 1000.0)");
+            Assert.Equal(probeMs.GetValue<long>(), waited["value"]!.GetValue<long>());
+            Assert.Equal(4.0, (await RunAsync("return Engine.time_scale")).GetValue<double>());
         }
         finally
         {
@@ -2257,23 +2265,20 @@ public sealed class TimeTests(SharedProbeSession shared) : IAsyncLifetime, IClas
             Node: "TimeProbe",
             Property: "state",
             EqualsValue: Json("\"done\""),
-            Then: new WaitThen(TimeScale: 8),
+            Then: new WaitThen(Call: new MethodCall("TimeProbe", "start_clock"), TimeScale: 8),
             Call: new MethodCall("TimeProbe", "arm", Json("[300]"))
         );
+        // The capture's own call runs after the start's then, in the clock's first frame, so the scale record_then sees there is
+        // the one the points count at from that frame on.
+        CaptureFramesOptions options = new(Start: start, Call: new MethodCall("TimeProbe", "record_then"));
         try
         {
-            var watch = Stopwatch.StartNew();
-            JsonObject captured = await CaptureFramesAsync([4.0], new CaptureFramesOptions(Start: start), cancellation);
-            watch.Stop();
+            JsonObject captured = await CaptureFramesAsync([4.0], options, cancellation);
 
-            // At time_scale 8 from the met frame on, 4 s of game time take half a second; at 1 they take at least 4 s.
-            JsonNode point = Assert.Single(captured["points"]!.AsArray())!;
-            Assert.True(point["gameSeconds"]!.GetValue<double>() >= 4.0, captured.ToJsonString());
+            await AssertPointCountsTheProbesClockAsync(captured, 4.0);
             Assert.Equal(8, captured["start"]!["then"]!["timeScale"]!.GetValue<double>());
-            Assert.True(
-                watch.Elapsed < TimeSpan.FromSeconds(4),
-                $"4 s of game time after a start setting time_scale 8 took {watch.Elapsed}; at time_scale 1 it takes at least 4 s"
-            );
+            Assert.Equal(8.0, (await RunAsync($"return {Probe}.then_scale")).GetValue<double>());
+            Assert.Equal(8.0, (await RunAsync("return Engine.time_scale")).GetValue<double>());
         }
         finally
         {
@@ -2814,6 +2819,20 @@ public sealed class TimeTests(SharedProbeSession shared) : IAsyncLifetime, IClas
             ScriptTimeoutMs,
             cancellationToken: cancellationToken
         );
+
+    /// <summary>
+    /// Asserts the capture's one point is at least <paramref name="atLeast"/> game seconds in, and that its gameSeconds is what
+    /// TimeProbe's start_clock, started in the capture's first frame, had summed of its own scaled delta at the point's frame.
+    /// </summary>
+    private async Task AssertPointCountsTheProbesClockAsync(JsonObject captured, double atLeast)
+    {
+        JsonNode point = Assert.Single(captured["points"]!.AsArray())!;
+        double gameSeconds = point["gameSeconds"]!.GetValue<double>();
+        Assert.True(gameSeconds >= atLeast, captured.ToJsonString());
+        JsonNode? probeSeconds = await RunAsync($"return {Probe}.clock_at({point["frame"]!.GetValue<long>()})");
+        Assert.NotNull(probeSeconds);
+        Assert.Equal(gameSeconds, probeSeconds.GetValue<double>(), 6);
+    }
 
     private Task<JsonNode> ArmAsync(int ms) => RunAsync($"{Probe}.arm({ms})\n\treturn true");
 

@@ -51,7 +51,7 @@ public sealed class SessionStopTests : IAsyncDisposable
     private readonly SessionHarness _harness = new(launchesUnfocused: false, productionGraces: true);
 
     // The production graces are for the tests of the grace kill itself. Every test of the NOT-killed path runs on this harness,
-    // whose graces are hang guards in minutes, so a game starved below normal is never killed inside 3 s of wall time.
+    // whose graces are hang guards in minutes, so a game starved below normal is never killed inside a 3 s grace.
     private readonly SessionHarness _patient = new(launchesUnfocused: false, productionGraces: false);
 
     public async ValueTask DisposeAsync()
@@ -73,12 +73,7 @@ public sealed class SessionStopTests : IAsyncDisposable
 
         Assert.True(stopped.Killed);
         Assert.Null(stopped.GameExitCode);
-        Assert.NotNull(stopped.KillReason);
-        Assert.StartsWith(
-            "the game acknowledged the quit but was still shutting down after 3 s of load-adjusted time (wall ",
-            stopped.KillReason,
-            StringComparison.Ordinal
-        );
+        AssertKilledAfterItsGrace(stopped.KillReason);
         Assert.Null(stopped.QuitMs);
         Assert.Null(stopped.LeftRunning);
         Assert.True(stopped.OverrideRemoved);
@@ -182,8 +177,7 @@ public sealed class SessionStopTests : IAsyncDisposable
         var restarted = (RestartResult)await _harness.Sessions.RestartAsync(null, prepare: false, cancellation);
         await _harness.Sessions.StopAsync(null, cancellation);
 
-        Assert.NotNull(restarted.PreviousKillReason);
-        Assert.Contains("still shutting down", restarted.PreviousKillReason, StringComparison.Ordinal);
+        AssertKilledAfterItsGrace(restarted.PreviousKillReason);
         Assert.Null(restarted.PreviousLeftRunning);
         Assert.Null(restarted.PreviousQuitMs);
     }
@@ -378,6 +372,21 @@ public sealed class SessionStopTests : IAsyncDisposable
         + "\tnode.set_script(script)\n"
         + "\tscene_tree.root.add_child(node)\n"
         + "\treturn true\n";
+
+    /// <summary>
+    /// The kill's reason says the game acknowledged the quit and outlasted its 3 s grace, ended by its load-adjusted budget or,
+    /// on a loaded machine, by its backstop in wall time.
+    /// </summary>
+    private static void AssertKilledAfterItsGrace(string? reason)
+    {
+        Assert.NotNull(reason);
+        Assert.StartsWith("the game acknowledged the quit but was still shutting down after ", reason, StringComparison.Ordinal);
+        Assert.True(
+            reason.Contains("3 s of load-adjusted time (wall ", StringComparison.Ordinal)
+                || reason.Contains("x its 3 s grace", StringComparison.Ordinal),
+            reason
+        );
+    }
 
     /// <summary>The game printed <see cref="CloseRequestedLine"/> once, before <see cref="LeftTheTreeLine"/>.</summary>
     private static void AssertClosedBeforeTheExit(IReadOnlyList<string> stdout)
