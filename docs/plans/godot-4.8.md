@@ -10,7 +10,7 @@ One godot-mcp build drives games on Godot 4.7.2 and on Godot 4.8, and says so. 4
 
 Every engine behaviour godot-mcp relies on was compared between the 4.7.2 and 4.8-stable sources. The tables are in [research/2026-12-22-godot-4.8-bridge.md](../research/2026-12-22-godot-4.8-bridge.md) (bridge and headless scripts), [research/2026-12-22-godot-4.8-server.md](../research/2026-12-22-godot-4.8-server.md) (server, C# helper, tooling) and [research/2026-12-22-godot-4.8-notes.md](../research/2026-12-22-godot-4.8-notes.md) (release notes and open regressions).
 
-The wire, the command line, `override.cfg`, input injection, the `Logger` class and the scene file format are unchanged. These break:
+The wire, the command line, `override.cfg`, input injection, the `Logger` class and the scene file's records are unchanged; how a value is laid out in a file is not (the last row). These break:
 
 | On 4.8 | Item |
 |---|---|
@@ -22,7 +22,7 @@ The wire, the command line, `override.cfg`, input injection, the `Logger` class 
 | `scroll` by pan moves 1 px a notch; Alt+Enter can make a parked quiet game fullscreen | GMCP-672 (scroll by pan and the parked window) |
 | Item targets in a right-to-left ItemList aim at the wrong place | GMCP-674 (right-to-left ItemList) |
 | `watch` refuses the new streaming texture monitor | GMCP-675 (the new monitor) |
-| `Object(...)` values span several lines in saved files; our line-based readers are untested on them | GMCP-676 (files with multi-line Object values) |
+| `Object(...)` values span several lines in saved files, so an edit on 4.8 rewrote untouched parts of a 4.7 scene | GMCP-676 (files with multi-line Object values) |
 
 ## Decisions
 
