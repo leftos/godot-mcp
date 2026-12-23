@@ -134,21 +134,23 @@ public sealed partial class LeftBehindTests
         Assert.Empty(result.Processes);
     }
 
-    // A listed child Windows refuses to open is not one the stop can wait for, so Open returns it among the unopened.
+    // A listed child Windows refuses to open is not one the stop can wait for, so Open returns it among the unopened, with the
+    // creation time the refused open read.
     [Fact]
     public void OpenNamesAListedChildItsOpenWasRefused()
     {
         using var game = Process.GetCurrentProcess();
         LeftBehind.ListedProcess entry = new(1, game.Id, "ping.exe");
+        DateTime created = new(2026, 1, 2, 3, 4, 5, DateTimeKind.Local);
 
         LeftBehind.OpenedChildren result = LeftBehind.Open(
             game,
             new LeftBehind.ChildListing([entry], DateTime.UtcNow),
             NullLogger.Instance,
-            (_, _, _) => new LeftBehind.ChildOpen(null, Refused: true)
+            (_, _, _) => new LeftBehind.ChildOpen(null, Refused: true, Created: created)
         );
 
-        Assert.Equal([entry], result.Unopened);
+        Assert.Equal([entry with { Created = created }], result.Unopened);
         Assert.Empty(result.Processes);
     }
 

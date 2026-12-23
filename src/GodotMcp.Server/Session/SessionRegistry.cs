@@ -180,6 +180,12 @@ internal sealed partial class SessionRegistry(BridgeListener listener, ILogger<G
     internal Func<int, DateTime, HeldProcess?> OpenStoppedLeftover { get; set; } = RunKill.OpenLeftoverIfStillRunning;
 
     /// <summary>
+    /// Opens the child processes a quit game left, from the game's process and its listing: <see cref="LeftBehind.Open"/> unless
+    /// set, as a unit test sets it to stand in for the process boundary.
+    /// </summary>
+    internal Func<Process, LeftBehind.ChildListing, ILogger, LeftBehind.OpenedChildren> OpenLeftChildren { get; set; } = LeftBehind.Open;
+
+    /// <summary>
     /// Opens the game a stopped session could not open when its run started, from its pid and the span it must have started in:
     /// <see cref="RunKill.OpenIfStartedWithin"/> unless set, as a unit test sets it to stand in for the process boundary.
     /// </summary>
@@ -572,14 +578,16 @@ internal sealed partial class SessionRegistry(BridgeListener listener, ILogger<G
     }
 
     /// <summary>
-    /// Stops a run or attached session; one already stopped when the call began also has its game waited for once more, as a
-    /// stop killed it and it may still be running (<see cref="WaitForStoppedGamesAsync"/>).
+    /// Stops a run, editor or attached session; one already stopped when the call began has its game waited for once more, as a
+    /// stop killed it and it may still be running, and so does a run or editor the stop found already exited
+    /// (<see cref="WaitForStoppedGamesAsync"/>).
     /// </summary>
     private async Task<StopResult> StopSessionAsync(GodotSession target, bool discard, CancellationToken cancellationToken)
     {
         bool alreadyStopped = !target.IsLive;
         var stopped = (StopResult)await target.StopAsync(discard, cancellationToken);
-        if (!alreadyStopped || await WaitForStoppedGamesAsync([target], target.ProjectDir) is not { } waited)
+        bool reWait = alreadyStopped || (stopped.AlreadyExited && (target.Kind is SessionKind.Run or SessionKind.Editor));
+        if (!reWait || await WaitForStoppedGamesAsync([target], target.ProjectDir) is not { } waited)
         {
             return stopped;
         }
@@ -696,16 +704,32 @@ internal sealed partial class SessionRegistry(BridgeListener listener, ILogger<G
 
     /// <summary>
     /// Adds to <paramref name="found"/> the process a quit game left with <paramref name="leftover"/>'s pid and creation time
-    /// when it still runs (<see cref="OpenStoppedLeftover"/>). When it refuses the open, the image name the process list gives
-    /// its pid (<see cref="NameOfListedProcess"/>) decides: a name known to be another program's shows the pid was taken, which
-    /// is left out as gone; the leftover's own image, or no name known, adds it as a leftover the stop could not wait for, so
-    /// one that may still run is named, never counted gone.
+    /// when it still runs (<see cref="OpenStoppedLeftover"/>); one without a creation time is never opened, since nothing could
+    /// prove the process, and is judged by the image name the process list gives its pid alone. When an open is refused, the
+    /// image name the process list gives its pid (<see cref="NameOfListedProcess"/>) decides: a name known to be another
+    /// program's shows the pid was taken, which is left out as gone; the leftover's own image, or no name known, adds it as a
+    /// leftover the stop could not wait for, so one that may still run is named, never counted gone.
     /// </summary>
     private void AddLeftover(LeftBehind.Remembered leftover, StoppedProcesses found)
     {
+        if (leftover.StartTime is not { } started)
+        {
+            AddUntimedLeftover(leftover, found);
+            return;
+        }
+
+        AddTimedLeftover(leftover, started, found);
+    }
+
+    /// <summary>
+    /// Adds to <paramref name="found"/> the leftover with <paramref name="started"/> as its creation time when it still runs, or
+    /// as one whose open was refused when the process list does not show its pid taken by another image.
+    /// </summary>
+    private void AddTimedLeftover(LeftBehind.Remembered leftover, DateTime started, StoppedProcesses found)
+    {
         try
         {
-            if (OpenStoppedLeftover(leftover.Id, leftover.StartTime) is { } process)
+            if (OpenStoppedLeftover(leftover.Id, started) is { } process)
             {
                 found.Awaited.Add((process, $"{leftover.Name} (pid {leftover.Id})"));
             }
@@ -719,6 +743,18 @@ internal sealed partial class SessionRegistry(BridgeListener listener, ILogger<G
             }
 
             Log.StoppedLeftoverOpenRefused(logger, e, leftover.Id);
+            found.RefusedLeftovers.Add((leftover.Id, $"{leftover.Name} (pid {leftover.Id})"));
+        }
+    }
+
+    /// <summary>
+    /// Adds to <paramref name="found"/> the leftover without a creation time as one the stop could not wait for when the process
+    /// list gives its pid its own image; any other name, or none, counts it as gone, since nothing can prove the process.
+    /// </summary>
+    private void AddUntimedLeftover(LeftBehind.Remembered leftover, StoppedProcesses found)
+    {
+        if (NameOfListedProcess(leftover.Id) is { } name && LeftBehind.IsImage(name, leftover.Name))
+        {
             found.RefusedLeftovers.Add((leftover.Id, $"{leftover.Name} (pid {leftover.Id})"));
         }
     }

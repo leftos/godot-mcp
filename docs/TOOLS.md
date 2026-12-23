@@ -507,7 +507,7 @@ The launch goes ahead unchecked when the project file is not readable XML or can
 
   A leftover still running after that wait adds to `warning`: `The game left <name> (pid <pid>) running, and it was still running after <spent>; its project folder stays in use until it is gone.` (several: `The game left <name> (pid <pid>), <name> (pid <pid>) running, and they were still running after <spent>; its project folder stays in use until they are gone.`).
 
-  A leftover the stop could not open to wait for (Windows refused the open) adds, after that sentence, `The game left <name> (pid <pid>) running, which the stop could not open to wait for; it may keep its project folder in use.` (several: `The game left <a>, <b> running, which the stop could not open to wait for; they may keep its project folder in use.`); `leftRunning` still lists it, but a later stop neither waits for it nor names it again.
+  A leftover the stop could not open to wait for (Windows refused the open) adds, after that sentence, `The game left <name> (pid <pid>) running, which the stop could not open to wait for; it may keep its project folder in use.` (several: `The game left <a>, <b> running, which the stop could not open to wait for; they may keep its project folder in use.`); `leftRunning` still lists it, and a later stop on the folder tries again: it waits for it when Windows now lets it, else names it the same way.
 
   A kill says why in `killReason`: no answer to a ping, no answer to the quit request, still shutting down after the grace, or no bridge connection to ask.
 

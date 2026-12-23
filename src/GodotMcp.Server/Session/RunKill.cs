@@ -221,7 +221,7 @@ internal static class RunKill
     /// The process with <paramref name="pid"/>, as <see cref="FromProcessList"/> finds it, and whether the process list could
     /// not be read, logged at Debug: no process listed with unreadable false means none has the pid.
     /// </summary>
-    private static (Process? Process, bool Unreadable) Listed(int pid, ILogger logger, Func<int, Process?>? listed = null)
+    private static (Process? Process, bool Unreadable) Listed(int pid, ILogger logger, Func<int, Process?>? listed)
     {
         try
         {

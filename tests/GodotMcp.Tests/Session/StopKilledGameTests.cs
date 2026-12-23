@@ -823,6 +823,166 @@ public sealed class StopKilledGameTests : IAsyncDisposable
         _ = await stop.WaitAsync(RegistryHarness.HangGuard, cancellation);
     }
 
+    // A second stop that arrives while the first still holds the session's gate, the wrapper not yet exited, waits for the
+    // leftover once its own stop ends, rather than reporting the folder free.
+    [Fact]
+    public async Task AStopArrivingWhileTheFirstHoldsTheGateWaitsForTheLeftover()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "The stand-in processes are cmd.exe and ping.exe.");
+        CancellationToken cancellation = TestContext.Current.CancellationToken;
+        string project = Project("game");
+        (Process game, Process child, _) = await StartGameWithRunningChildAsync();
+        using FakeBridge bridge = await LaunchAsync(project, game.Id);
+        FakeRunProcess run = _launched.First();
+
+        Task<StopResult> stop = _sessions.StopAsync("server", cancellation);
+        await QuitAsync(bridge, game, withItsChildren: false);
+        // The wrapper still runs, so the session is live and the first stop still holds its gate.
+        Task<StopResult> second = _sessions.StopAsync("server", cancellation);
+        await RegistryHarness.AdvanceUntilDoneAsync(_time, stop, cancellation);
+        StopResult first = await stop.WaitAsync(RegistryHarness.HangGuard, cancellation);
+        await RegistryHarness.AdvanceUntilDoneAsync(_time, second, cancellation);
+        StopResult result = await second.WaitAsync(RegistryHarness.HangGuard, cancellation);
+
+        Assert.False(first.Killed);
+        Assert.False(child.HasExited, "a stop ended the game's child");
+        Assert.True(result.AlreadyExited, "the second stop did not find the run already exited");
+        Assert.Contains(child.Id, result.GameStillRunning ?? []);
+    }
+
+    // An attach whose bridge connection closed while its game still ran is already stopped when the stop begins: the stop kills
+    // and waits for the game it recorded at the attach, and the game is gone when the call returns.
+    [Fact]
+    public async Task AStopOfAnAttachWhoseBridgeClosedKillsAndWaitsForItsGame()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "The stand-in processes are cmd.exe and ping.exe.");
+        CancellationToken cancellation = TestContext.Current.CancellationToken;
+        string project = Project("game");
+        Process game = StartGame();
+        FakeBridge bridge = await AttachAsync(project, new FakeHello { ProcessId = game.Id });
+        bridge.Dispose();
+        await RegistryHarness.WaitUntilAsync(() => !_sessions.Resolve("server").IsLive);
+        Assert.False(game.HasExited, "the stand-in game ended before the stop");
+
+        Task<object> stop = _sessions.StopFolderAsync(project, "server", cancellation);
+        await RegistryHarness.AdvanceUntilDoneAsync(_time, stop, cancellation);
+        StopResult result = Assert.IsType<StopResult>(await stop.WaitAsync(RegistryHarness.HangGuard, cancellation));
+
+        Assert.True(result.AlreadyExited);
+        Assert.Null(result.GameStillRunning);
+        Assert.True(game.WaitForExit(0), "the call returned before the attached game was gone");
+    }
+
+    // A stop of an attach that was live when the stop began ends it once, with no second wait for its game.
+    [Fact]
+    public async Task AStopOfALiveAttachedSessionIsNotReWaited()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "The stand-in processes are cmd.exe and ping.exe.");
+        CancellationToken cancellation = TestContext.Current.CancellationToken;
+        string project = Project("game");
+        Process game = StartGame();
+        using FakeBridge bridge = await AttachAsync(project, new FakeHello { ProcessId = game.Id });
+        int reopened = 0;
+        _sessions.OpenStoppedGame = (pid, started) =>
+        {
+            Interlocked.Increment(ref reopened);
+            return RunKill.OpenIfStillRunning(pid, started);
+        };
+
+        // The bridge never answers the stop's ping, so the silent game counts as stuck and is killed at once.
+        Task<StopResult> stop = _sessions.StopAsync("server", cancellation);
+        await RegistryHarness.AdvanceUntilDoneAsync(_time, stop, cancellation);
+        StopResult result = await stop.WaitAsync(RegistryHarness.HangGuard, cancellation);
+
+        Assert.True(result.Killed);
+        Assert.Equal(GameKillReason.Silent, result.KillReason);
+        Assert.Null(result.GameStillRunning);
+        Assert.Null(result.Warning);
+        Assert.Equal(0, reopened);
+        Assert.True(game.WaitForExit(0), "the stop returned before the attached game was gone");
+    }
+
+    // A child the first stop could not open is remembered with the creation time its wait-rights probe read; a later stop that
+    // cannot open it again names it, never counts it gone.
+    [Fact]
+    public async Task ARefusedChildIsNamedByALaterStop()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "The stand-in processes are cmd.exe and ping.exe.");
+        CancellationToken cancellation = TestContext.Current.CancellationToken;
+        string project = Project("game");
+        (_, Process child, string described) = await StopWithRefusedChildAsync(project);
+        _sessions.OpenStoppedLeftover = (_, _) => throw new UnauthorizedAccessException("refused");
+
+        object stopped = await _sessions.StopFolderAsync(project, null, cancellation).WaitAsync(RegistryHarness.HangGuard, cancellation);
+
+        HostStopResult result = Assert.IsType<HostStopResult>(stopped);
+        Assert.Contains(child.Id, result.GameStillRunning ?? []);
+        Assert.Equal(LeftBehind.DescribeUnopened([described]), result.Warning);
+        Assert.False(child.HasExited, "the remembered refused child was ended");
+    }
+
+    // The remembered child is opened by a later stop; the child ends during the wait, so it is gone when the wait ends and not
+    // reported.
+    [Fact]
+    public async Task ARefusedChildIsWaitedForByALaterStopThatCanOpenIt()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "The stand-in processes are cmd.exe and ping.exe.");
+        CancellationToken cancellation = TestContext.Current.CancellationToken;
+        string project = Project("game");
+        (_, Process child, _) = await StopWithRefusedChildAsync(project);
+        int opened = 0;
+        _sessions.OpenStoppedLeftover = (pid, started) =>
+        {
+            HeldProcess? leftover = RunKill.OpenLeftoverIfStillRunning(pid, started);
+            if (leftover is not null && Interlocked.Increment(ref opened) == 1)
+            {
+                child.Kill();
+            }
+
+            return leftover;
+        };
+
+        object stopped = await _sessions.StopFolderAsync(project, null, cancellation).WaitAsync(RegistryHarness.HangGuard, cancellation);
+
+        HostStopResult result = Assert.IsType<HostStopResult>(stopped);
+        Assert.Equal(1, opened);
+        Assert.Null(result.GameStillRunning);
+        Assert.Null(result.Warning);
+        Assert.True(child.WaitForExit(0), "the call returned before the child was gone");
+    }
+
+    // A remembered child with no creation time is never opened; a later stop names it only while the process list gives its pid
+    // its image, and counts it gone when the list gives no name or another program's.
+    [Fact]
+    public async Task ARefusedChildWithNoCreationTimeIsNamedOnlyWhileItsNameIsListed()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "The stand-in processes are cmd.exe and ping.exe.");
+        CancellationToken cancellation = TestContext.Current.CancellationToken;
+        string project = Project("game");
+        (_, Process child, string described) = await StopWithRefusedChildAsync(project, withCreationTime: false);
+        _sessions.OpenStoppedLeftover = (_, _) => throw new InvalidOperationException("a leftover without a creation time was opened");
+        _sessions.NameOfListedProcess = _ => "ping";
+
+        object stopped = await _sessions.StopFolderAsync(project, null, cancellation).WaitAsync(RegistryHarness.HangGuard, cancellation);
+
+        HostStopResult named = Assert.IsType<HostStopResult>(stopped);
+        Assert.Contains(child.Id, named.GameStillRunning ?? []);
+        Assert.Equal(LeftBehind.DescribeUnopened([described]), named.Warning);
+        Assert.False(child.HasExited, "the refused child was ended");
+
+        _sessions.NameOfListedProcess = _ => null;
+        SessionException noName = await Assert.ThrowsAsync<SessionException>(() =>
+            _sessions.StopFolderAsync(project, null, cancellation).WaitAsync(RegistryHarness.HangGuard, cancellation)
+        );
+        Assert.Equal($"No Godot session or warm headless host runs in {project}.", noName.Message);
+
+        _sessions.NameOfListedProcess = _ => "svchost";
+        SessionException otherName = await Assert.ThrowsAsync<SessionException>(() =>
+            _sessions.StopFolderAsync(project, null, cancellation).WaitAsync(RegistryHarness.HangGuard, cancellation)
+        );
+        Assert.Equal($"No Godot session or warm headless host runs in {project}.", otherName.Message);
+    }
+
     [Fact]
     public void ALeftoverStillRunningAndOneUnopenedAreNamedInThatOrder()
     {
@@ -1055,6 +1215,33 @@ public sealed class StopKilledGameTests : IAsyncDisposable
     }
 
     /// <summary>
+    /// Attaches the session "server" to a fake game whose hello carries <paramref name="hello"/>'s pid and window handle, the
+    /// game dialling in with the attach file's token; returns the bridge, which the caller disposes.
+    /// </summary>
+    private async Task<FakeBridge> AttachAsync(string project, FakeHello hello)
+    {
+        CancellationToken cancellation = TestContext.Current.CancellationToken;
+        string attachFile = AttachFile.PathIn(project);
+        Task<AttachResult> attach = _sessions.AttachAsync(
+            new AttachRequest(project, "server", RegistryHarness.LongWait, false, false, null),
+            cancellation
+        );
+        await RegistryHarness.WaitUntilAsync(() => File.Exists(attachFile), attach);
+        string token = JsonNode.Parse(File.ReadAllText(attachFile))!["token"]!.GetValue<string>();
+        FakeBridge bridge = await FakeBridge.DialAsync(_listener.Port, token, project, hello, cancellation);
+        try
+        {
+            _ = await attach.WaitAsync(RegistryHarness.HangGuard, cancellation);
+            return bridge;
+        }
+        catch
+        {
+            bridge.Dispose();
+            throw;
+        }
+    }
+
+    /// <summary>
     /// Sets three of the four processors busy with other work, and lets the clock publish it, so a second of wall time is a
     /// quarter of a second of load-adjusted time from now on.
     /// </summary>
@@ -1144,6 +1331,49 @@ public sealed class StopKilledGameTests : IAsyncDisposable
         Assert.EndsWith(StillUsesTheFolder, stopped.Warning, StringComparison.Ordinal);
         Assert.False(game.WaitForExit(0));
         return (game, hold);
+    }
+
+    /// <summary>
+    /// Launches a run named server whose game quits leaving a ping child the first stop's open is refused for, with
+    /// <paramref name="withCreationTime"/> true (the creation time its wait-rights probe read) or null, then stops it. Returns the
+    /// game, the child and the child as leftRunning names it.
+    /// </summary>
+    private async Task<(Process Game, Process Child, string Described)> StopWithRefusedChildAsync(string project, bool withCreationTime = true)
+    {
+        CancellationToken cancellation = TestContext.Current.CancellationToken;
+        (Process game, Process child, string described) = await StartGameWithRunningChildAsync();
+        using FakeBridge bridge = await LaunchAsync(project, game.Id);
+        FakeRunProcess run = _launched.First();
+        DateTime? created = withCreationTime ? child.StartTime : null;
+        List<LeftBehind.ListedProcess>? unopened = null;
+        _sessions.OpenLeftChildren = (gameProcess, listing, logger) =>
+        {
+            LeftBehind.OpenedChildren opened = LeftBehind.Open(
+                gameProcess,
+                listing,
+                logger,
+                (entry, _, _) =>
+                    entry.Name.Equals("PING.EXE", StringComparison.OrdinalIgnoreCase)
+                        ? new LeftBehind.ChildOpen(null, Refused: true, Created: created)
+                        : new LeftBehind.ChildOpen(null, Refused: false)
+            );
+            unopened = [.. opened.Unopened];
+            return opened;
+        };
+
+        Task<StopResult> stop = _sessions.StopAsync("server", cancellation);
+        await QuitAsync(bridge, game, withItsChildren: false);
+        await AdvanceUntilAsync(() => run.Process.HasExited, stop);
+        Assert.True(await ProcessExit.WaitUntilGoneAsync(run.Process, RegistryHarness.HangGuard), "the killed wrapper was not gone");
+        await RegistryHarness.AdvanceUntilDoneAsync(_time, stop, cancellation);
+        StopResult stopped = await stop.WaitAsync(RegistryHarness.HangGuard, cancellation);
+
+        LeftBehind.ListedProcess ping = Assert.Single(unopened ?? []);
+        Assert.Equal(child.Id, ping.Id);
+        Assert.Equal(created, ping.Created);
+        Assert.False(child.HasExited, "the first stop killed the refused child");
+        Assert.Contains(described, stopped.LeftRunning ?? []);
+        return (game, child, described);
     }
 
     /// <summary>

@@ -159,8 +159,8 @@ internal sealed partial class GodotSession(SessionSpec spec, SessionRegistry reg
 
     /// <summary>
     /// The processes the last run's quit game left, for a later stop to wait for again: during the stop's kill wait every child
-    /// it opened, and after it those still running; empty from each new run's hello. Replaced as a whole, never changed in
-    /// place, as a later stop reads it unlocked.
+    /// it opened and every child it could not open, and after it those opened still running and those it could not open; empty
+    /// from each new run's hello. Replaced as a whole, never changed in place, as a later stop reads it unlocked.
     /// </summary>
     public IReadOnlyList<LeftBehind.Remembered> LeftStillRunning
     {
@@ -1885,16 +1885,16 @@ internal sealed partial class GodotSession(SessionSpec spec, SessionRegistry reg
         IReadOnlyList<LeftBehind.ListedProcess> listed = listing.Children;
         IReadOnlyList<string> leftRunning = [.. listed.Select(LeftBehind.Describe)];
         Log.GameLeftProcessesRunning(_logger, run.ProjectDir, leftRunning.Count == 0 ? "no process it could list" : string.Join(", ", leftRunning));
-        LeftBehind.OpenedChildren opened = LeftBehind.Open(game, listing, _logger);
+        LeftBehind.OpenedChildren opened = registry.OpenLeftChildren(game, listing, _logger);
         List<Process> children = opened.Processes;
         try
         {
             // Published before the wrapper's kill ends the session's liveness, so a folder stop in between finds them to wait for.
-            LeftStillRunning = Remember(children, listed, [.. children.Select(child => child.Id)]);
+            LeftStillRunning = Remember(children, listed, [.. children.Select(child => child.Id)], opened.Unopened);
             // The game quit, so the wrapper still running is no kill the stop reports: its wait is only logged. Only the game's
             // children still running after it are.
             KilledGamesWait waited = await RunKill.KillAndWaitWithAsync(run.Process, children, registry.LaunchClock, _logger, ProjectDir);
-            LeftStillRunning = Remember(children, listed, waited.StillRunning);
+            LeftStillRunning = Remember(children, listed, waited.StillRunning, opened.Unopened);
             return new WrapperEnd(leftRunning, DescribeLeftBehind(listed, waited, opened.Unopened));
         }
         finally
@@ -1925,13 +1925,15 @@ internal sealed partial class GodotSession(SessionSpec spec, SessionRegistry reg
 
     /// <summary>
     /// The processes of <paramref name="children"/>, opened and still holding their handles, whose pids are in
-    /// <paramref name="stillRunning"/>, each with its creation time and its image name as <paramref name="listed"/> names it, for
-    /// a later stop to wait for again; one whose creation time cannot be read is logged at Debug and left out.
+    /// <paramref name="stillRunning"/>, each with its creation time and its image name as <paramref name="listed"/> names it,
+    /// and each of <paramref name="unopened"/> with the creation time its refused open read (null when none could be read), for
+    /// a later stop to wait for again; an opened child whose creation time cannot be read is logged at Debug and left out.
     /// </summary>
     private IReadOnlyList<LeftBehind.Remembered> Remember(
         List<Process> children,
         IReadOnlyList<LeftBehind.ListedProcess> listed,
-        IReadOnlyList<int> stillRunning
+        IReadOnlyList<int> stillRunning,
+        IReadOnlyList<LeftBehind.ListedProcess> unopened
     )
     {
         List<LeftBehind.Remembered> remembered = [];
@@ -1948,6 +1950,7 @@ internal sealed partial class GodotSession(SessionSpec spec, SessionRegistry reg
             }
         }
 
+        remembered.AddRange(unopened.Select(child => new LeftBehind.Remembered(child.Id, child.Created, child.Name)));
         return [.. remembered];
     }
 

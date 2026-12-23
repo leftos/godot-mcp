@@ -1,9 +1,11 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using GodotMcp.Server.Session;
 using GodotMcp.TestSupport;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
+using Microsoft.Win32.SafeHandles;
 
 namespace GodotMcp.Tests.Session;
 
@@ -322,8 +324,34 @@ public sealed class KillAndWaitTests
     public void APidIsHeldByAnotherImageOnlyWhenBothNamesAreKnownAndDiffer(string? recorded, string? holding, bool another) =>
         Assert.Equal(another, RunKill.HeldByAnotherImage(recorded, holding));
 
+    // A leftover is only waited for, never killed: the handle its open holds asks to wait for it and read its creation time
+    // alone, so TerminateProcess through it is refused with access denied and the process still runs.
+    [Fact]
+    public void OpenLeftoverIfStillRunningHoldsTheProcessWithWaitRightsOnly()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "The stand-in is cmd.exe running ping -n, Windows' syntax.");
+        Process standIn = RegistryHarness.StartStandInGame();
+        try
+        {
+            using HeldProcess? held = RunKill.OpenLeftoverIfStillRunning(standIn.Id, standIn.StartTime);
+            Assert.NotNull(held);
+
+            bool terminated = TerminateProcess(held.Handle, 1);
+            int error = Marshal.GetLastPInvokeError();
+
+            Assert.False(terminated, "the leftover's handle could end the process");
+            Assert.Equal(5, error);
+            Assert.False(standIn.WaitForExit(0), "the stand-in was ended through the leftover's handle");
+        }
+        finally
+        {
+            RegistryHarness.EndStandInGame(standIn);
+        }
+    }
+
     // A leftover the exit is held past its end is held through the very handle its creation time was checked on, with no
-    // process object looked up for it, until the process is gone: a wait on it lasts until then.
+    // process object looked up for it, until the process is gone: a wait on it lasts past its exit code to its deadline and
+    // reports it still running, and once the hold lets its exit go on, a second wait finds it gone.
     [Fact]
     public async Task OpenLeftoverIfStillRunningHoldsALingeringLeftoverUntilItIsGone()
     {
@@ -348,13 +376,21 @@ public sealed class KillAndWaitTests
             FakeTimeProvider time = new();
             using LoadClock clock = new(time, new NoLoadSource());
             Task<KilledGamesWait> wait = RunKill.KillAndWaitAllAsync([], [held], clock, NullLogger.Instance, Project);
-            Assert.False(wait.IsCompleted, "the wait ended while the leftover was still held");
-            hold.Release();
-
+            await RegistryHarness.AdvanceUntilDoneAsync(time, wait, cancellation);
             KilledGamesWait waited = await wait.WaitAsync(RegistryHarness.HangGuard, cancellation);
+
+            Assert.Equal([lingering.Id], waited.AwaitedStillRunning);
             Assert.Empty(waited.StillRunning);
-            Assert.Empty(waited.AwaitedStillRunning);
             Assert.Null(waited.Warning);
+            Assert.False(lingering.WaitForExit(0), "the held process was gone while its exit hold held it");
+
+            hold.Release();
+            Task<KilledGamesWait> second = RunKill.KillAndWaitAllAsync([], [held], clock, NullLogger.Instance, Project);
+            KilledGamesWait again = await second.WaitAsync(RegistryHarness.HangGuard, cancellation);
+
+            Assert.Empty(again.StillRunning);
+            Assert.Empty(again.AwaitedStillRunning);
+            Assert.Null(again.Warning);
         }
         finally
         {
@@ -578,4 +614,8 @@ public sealed class KillAndWaitTests
     /// </summary>
     private static Exception UnreadableList(bool chained) =>
         chained ? new InvalidOperationException("The process list could not be read.", new Win32Exception()) : new Win32Exception();
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool TerminateProcess(SafeProcessHandle process, uint exitCode);
 }

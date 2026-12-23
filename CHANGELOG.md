@@ -17,7 +17,7 @@ What changed in each version of the godot-mcp server, newest first. The version 
 - Headless scene edits keep untouched nodes as written when Godot 4.8 saves a 4.7 scene, and no longer lose some edits to multi-line text.
 - A real-time clip keeps its true length and timing when the video encoder is slow or stalls.
 - A Godot of another version than a C# project's `Godot.NET.Sdk` no longer rewrites its `.csproj`: imports and `run_editor` are refused first.
-- A second `stop_project` no longer reports the folder free when Windows' process list misses the killed game, or refuses to open a process the game left.
+- A second `stop_project`, even one overlapping the first, no longer reports the folder free while a killed game or a process it left may still hold it.
 
 ### For agents
 

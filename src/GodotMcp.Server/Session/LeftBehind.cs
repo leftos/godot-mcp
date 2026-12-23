@@ -56,7 +56,8 @@ internal static partial class LeftBehind
     /// start and the listing, its creation time read through the handle itself. A listed child that exited since the listing may
     /// have had its id taken by another process, which started after the listing and so is never opened; a child of the game
     /// started in the same instant as the listing may be missed with it. One that cannot be opened is logged at Debug and left
-    /// out; one whose open Windows refused (access denied) is returned among the unopened. The caller disposes every process
+    /// out; one whose open Windows refused (access denied) is returned among the unopened, with the creation time its
+    /// wait-rights probe read (null when that was refused too). The caller disposes every process
     /// returned; none is left open when this throws.
     /// </summary>
     /// <param name="game">The game's process, with its handle still open so its start time stays readable.</param>
@@ -90,7 +91,7 @@ internal static partial class LeftBehind
                 }
                 else if (result.Refused)
                 {
-                    unopened.Add(child);
+                    unopened.Add(child with { Created = result.Created });
                 }
             }
         }
@@ -186,8 +187,7 @@ internal static partial class LeftBehind
         {
             // Gone since the listing, or not ours to open: either way not a process the stop can wait for.
             Log.LeftRunningUnreadable(logger, e, processId);
-            bool refused = !handleOpened && e is Win32Exception { NativeErrorCode: AccessDenied } && IsRefusedChild(child, since, until);
-            return new ChildOpen(null, refused);
+            return RefusedOpen(child, since, until, e, handleOpened);
         }
         finally
         {
@@ -196,22 +196,45 @@ internal static partial class LeftBehind
     }
 
     /// <summary>
+    /// What a refused open of <paramref name="child"/> found: refused with the creation time its wait-rights probe read when the
+    /// handle was never opened and Windows denied it as <paramref name="error"/> with access denied and the process is shown to be
+    /// the child still running (<see cref="IsRefusedChild"/>); not refused otherwise.
+    /// </summary>
+    private static ChildOpen RefusedOpen(ListedProcess child, DateTime since, DateTime until, Exception error, bool handleOpened)
+    {
+        if (handleOpened || error is not Win32Exception { NativeErrorCode: AccessDenied })
+        {
+            return new ChildOpen(null, Refused: false);
+        }
+
+        (bool refused, DateTime? created) = IsRefusedChild(child, since, until);
+        return new ChildOpen(null, refused, created);
+    }
+
+    /// <summary>
     /// Whether the process holding <paramref name="child"/>'s pid, whose open Windows refused, is shown to be that child still
     /// running: a probe with wait rights sees it running and created between <paramref name="since"/> and
     /// <paramref name="until"/>; or, when the probe is refused too, the process list names it with the child's image name.
     /// </summary>
-    private static bool IsRefusedChild(ListedProcess child, DateTime since, DateTime until)
+    /// <returns>
+    /// Whether it is the child, and the creation time the probe read in local time as <see cref="Process.StartTime"/> gives it;
+    /// null when the probe was refused too.
+    /// </returns>
+    private static (bool Refused, DateTime? Created) IsRefusedChild(ListedProcess child, DateTime since, DateTime until)
     {
         try
         {
-            return HeldProcess.Probe(child.Id, HeldProcess.WaitRights) is { Running: true } probe
-                && probe.Created.ToUniversalTime() is var created
-                && created >= since
-                && created <= until;
+            if (HeldProcess.Probe(child.Id, HeldProcess.WaitRights) is not { Running: true } probe)
+            {
+                return (false, null);
+            }
+
+            DateTime created = probe.Created.ToUniversalTime();
+            return (created >= since && created <= until, probe.Created);
         }
         catch (UnauthorizedAccessException)
         {
-            return RunKill.ListedName(child.Id) is { } name && IsImage(name, child.Name);
+            return (RunKill.ListedName(child.Id) is { } name && IsImage(name, child.Name), null);
         }
     }
 
@@ -287,15 +310,19 @@ internal static partial class LeftBehind
     [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool CloseHandle(nint handle);
 
-    /// <summary>One process in a snapshot: its id, its parent's id and its image name.</summary>
-    internal readonly record struct ListedProcess(int Id, int ParentId, string Name);
+    /// <summary>
+    /// One process in a snapshot: its id, its parent's id, its image name, and, once a refused open read it, its creation time
+    /// in local time.
+    /// </summary>
+    internal readonly record struct ListedProcess(int Id, int ParentId, string Name, DateTime? Created = null);
 
     /// <summary>
     /// A process a quit game left that was still running after the stop's kill wait, kept for a later stop to wait for again:
     /// its id, its creation time as <see cref="Process.StartTime"/> read it through the stop's handle (local time, so it compares
-    /// with a later read of the same process), and its image name.
+    /// with a later read of the same process), null when the stop could not open it and could not read the time through the
+    /// wait-rights probe either, and its image name.
     /// </summary>
-    internal readonly record struct Remembered(int Id, DateTime StartTime, string Name);
+    internal readonly record struct Remembered(int Id, DateTime? StartTime, string Name);
 
     /// <summary>
     /// The game's children a listing found, and the time, in UTC, read just before it was taken: every start time it is compared
@@ -310,9 +337,10 @@ internal static partial class LeftBehind
     internal readonly record struct OpenedChildren(List<Process> Processes, IReadOnlyList<ListedProcess> Unopened);
 
     /// <summary>
-    /// One listed child's open: its process with its handle held, or none; <see cref="Refused"/> when Windows denied the open.
+    /// One listed child's open: its process with its handle held, or none; <see cref="Refused"/> when Windows denied the open,
+    /// and then <see cref="Created"/> the creation time the wait-rights probe read in local time, null when that was refused too.
     /// </summary>
-    internal readonly record struct ChildOpen(Process? Process, bool Refused);
+    internal readonly record struct ChildOpen(Process? Process, bool Refused, DateTime? Created = null);
 
     /// <summary><c>PROCESSENTRY32W</c>.</summary>
     [StructLayout(LayoutKind.Sequential)]
