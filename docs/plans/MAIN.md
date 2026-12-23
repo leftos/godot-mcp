@@ -183,19 +183,22 @@
 - [ ] GMCP-627 call_method: itests for a refused callv and for an inner propagate_call refusal through real engine text
 - [ ] GMCP-635 Scratch runner: let a slowed but correct game pass its paced steps and untils with a stall guard on the game's clock · release vNext+1
 - [ ] GMCP-636 validate shaders: include-path case, uid includes, a scene's shader errors twice, and preprocessor hints · release vNext+1
-- [ ] GMCP-645 stop_project re-stop: keep a refused leftover's wait-rights handle through the wait instead of reopening it by pid · release vNext
+- [/] GMCP-645 stop_project re-stop: keep a refused leftover's wait-rights handle through the wait instead of reopening it by pid · release vNext
 - [ ] GMCP-646 prepare off: stop running the stale-assembly check on scratch scenes' and the preview's own launches · release vNext+1
 - [ ] GMCP-650 run_scratches: read capture.steps number tokens as options.steps does (3.0 is step 3)
 - [ ] GMCP-652 batch_drive summary: keep raised calls nested in start and then
 - [ ] GMCP-656 scratch protocol: an optional settle query so a second PlayStep is refused naming the running step · release vNext+1
 - [ ] GMCP-663 Launcher: name the install command when the pointer or its server is missing
 - [ ] GMCP-664 Refuse a relative projectPath instead of resolving it against the server's working folder
-- [ ] GMCP-667 Run gdtest and the integration tests on a chosen Godot version, 4.7.2 or 4.8 (sub-issue of GMCP-665) · release vNext
-- [ ] GMCP-669 Stop a Godot 4.8 import from upgrading a 4.7 game's .csproj (sub-issue of GMCP-665) · release vNext
+- [/] GMCP-667 Run gdtest and the integration tests on a chosen Godot version, 4.7.2 or 4.8 (sub-issue of GMCP-665) · release vNext
 - [ ] GMCP-670 Stop: find the processes a 4.8 game started, which now outlive its console wrapper (sub-issue of GMCP-665) · release vNext
 - [ ] GMCP-677 Say Godot 4.7 and 4.8 are supported: messages, README, skill and decisions (sub-issue of GMCP-665) · release vNext
 - [ ] GMCP-666 Scratch command line: --capture-folder to keep step shots, as options.capture.folder does
 - [ ] GMCP-680 scroll by pan on Godot 4.8: scale it in a container with several SubViewports and in a window embedded in one · release vNext+1
+- [ ] GMCP-682 The listing of a quit game's leftover processes drops some that still hold the folder · release vNext+1
+- [ ] GMCP-683 A stop that kills a game does not wait for or remember the processes that game started · release vNext+1
+- [ ] GMCP-684 stop_project on a folder with a live or named session ignores what its stopped sessions left · release vNext+1
+- [ ] GMCP-685 A restart during a second stop's collection could have its new game killed · release vNext+1
 
 ## Docs
 
