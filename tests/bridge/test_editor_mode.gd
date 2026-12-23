@@ -12,10 +12,22 @@ func test_the_progress_dialog_line_183_entry_is_noise() -> void:
 	)
 
 
+func test_the_progress_dialog_line_194_entry_is_noise() -> void:
+	assert_true(
+		_editor_mode.is_noise("editor/gui/progress_dialog.cpp", 194),
+		"the progress dialog's current_window error is the editor's own noise"
+	)
+	assert_true(not _editor_mode.is_noise("res://main.gd", 194), "line 194 of a script is kept")
+
+
 func test_any_other_entry_is_not_noise() -> void:
 	assert_true(
 		not _editor_mode.is_noise("editor/gui/progress_dialog.cpp", 182),
 		"another line of the progress dialog is kept"
+	)
+	assert_true(
+		not _editor_mode.is_noise("editor/gui/progress_dialog.cpp", 184),
+		"a third line of the progress dialog is kept"
 	)
 	assert_true(not _editor_mode.is_noise("res://main.gd", 183), "line 183 of a script is kept")
 	assert_true(

@@ -185,7 +185,7 @@ The user's two Godot projects (opening-hand and delve-the-dungeon, both C#, Godo
     - **Move and rename have no script API**: only the FileSystem dock's private code rewrites dependencies (`editor/docks/filesystem_dock.cpp`, `_try_move_item`, `_update_dependencies_after_move`).
     - **Two hazards.** An editor save, scan, import or build opens a progress dialog that runs a whole engine frame inside the call (`editor/gui/progress_dialog.cpp`), so any `_process` re-enters, and an unguarded save re-entered itself until the stack overflowed.
 
-      And because the editor makes a `SceneTree` before reading `--script` and never frees it (`main.cpp`, `scene/main/scene_tree.cpp`), every `--script` editor logs `progress_dialog.cpp:183 Parameter "current_window" is null` and a leak report at exit.
+      And because the editor makes a `SceneTree` before reading `--script` and never frees it (`main.cpp`, `scene/main/scene_tree.cpp`), every `--script` editor logs `progress_dialog.cpp:183` (4.8: `:194`) `Parameter "current_window" is null` and a leak report at exit.
     - **A never-opened checkout's first editor open rewrites `project.godot`** and adds a `.uid` beside each script, with or without the script; a checkout opened before is left clean.
 
     Rulings:

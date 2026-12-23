@@ -16,6 +16,7 @@ extends RefCounted
 
 const SceneEdit := preload("scene_edit.gd")
 const SceneFiles := preload("scene_files.gd")
+const SceneTabs := preload("scene_tabs.gd")
 ## The connection flags a copy keeps: those scripts can set, not the engine's own (an inherited
 ## connection's copy is the scene's own).
 const SCRIPT_CONNECT_FLAGS := (
@@ -548,7 +549,9 @@ static func _tab_state(parent: Node, page: Node) -> Dictionary:
 
 ## Gives page's tab in parent the state _tab_state took (set_tab_title sets its _tab_name again,
 ## tab_container.cpp L864-868) and makes the page that was current current again, through the tab
-## bar, since TabContainer.current_tab does nothing out of the tree (L692-695).
+## bar, since out of the tree TabContainer.set_current_tab only keeps the value for entering the
+## tree (4.7.2 tab_container.cpp L692-695, 4.8 L724-728), then stores the bar's current on the
+## container (SceneTabs.store_current).
 static func _restore_tab_state(parent: Node, page: Node, state: Dictionary) -> void:
 	if state.is_empty():
 		return
@@ -561,6 +564,7 @@ static func _restore_tab_state(parent: Node, page: Node, state: Dictionary) -> v
 	var current: Control = state["current"]
 	if current != null:
 		tabs.get_tab_bar().current_tab = tabs.get_tab_idx_from_control(current)
+		SceneTabs.store_current(tabs)
 
 
 static func _delete_refusal(root: Node, path: String, scene_path: String) -> String:

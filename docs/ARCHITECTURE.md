@@ -621,7 +621,7 @@ The unit tests cover the load with `FakeTimeProvider` and `FakeLoadSource`.
 
   It adds the bridge under `root` once the editor has stayed idle for several frames after its first scan (`READY_FRAMES`), calling `use_editor` with the values before `_ready`; the bridge sets mode `editor` (`godot_mcp_dormant.gd` `MODE_EDITOR`) and its hello carries `kind: "editor"`, which `HandshakeExpectation.Editor` requires.
 
-  The handshake waits 60 s of load-adjusted time (`GodotSession.EditorHandshakeTimeout`). `EditorOutputNoise` drops the editor's `progress_dialog.cpp:183 Parameter "current_window" is null` error and its exit leak report from the output buffers and run log, and the bridge's logger (`godot_mcp_editor_mode.gd` `is_noise`) drops it from the error feed.
+  The handshake waits 60 s of load-adjusted time (`GodotSession.EditorHandshakeTimeout`). `EditorOutputNoise` drops the editor's `progress_dialog.cpp:183` (4.8: `:194`) `Parameter "current_window" is null` error and its exit leak report from the output buffers and run log, and the bridge's logger (`godot_mcp_editor_mode.gd` `is_noise`) drops it from the error feed.
 
   Stop: `stop_project` first asks the bridge `editor_unsaved` (answered by the editor module) and refuses with the unsaved scenes' paths unless `discard` (`GodotSession.RefuseUnsavedScenesAsync`); `discard` kills the editor with `GameKillReason.Discarded`.
 

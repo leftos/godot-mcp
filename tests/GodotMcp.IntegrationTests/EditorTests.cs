@@ -169,7 +169,7 @@ public sealed class EditorTests : IClassFixture<OpenedProbeProject>, IAsyncDispo
 
         JsonNode stopped = JsonNode.Parse(await _project.StopProjectAsync(Session, cancellationToken: token))!;
 
-        Assert.DoesNotContain("progress_dialog.cpp:183", output, StringComparison.Ordinal);
+        Assert.DoesNotContain("Parameter \"current_window\" is null", output, StringComparison.Ordinal);
         Assert.False(stopped["killed"]!.GetValue<bool>(), stopped.ToJsonString());
         Assert.Equal(string.Empty, Git.Status(_opened.Directory));
         Assert.Equal(projectBefore, await File.ReadAllBytesAsync(_opened.ProjectFile, token));

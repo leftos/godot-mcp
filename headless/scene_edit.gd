@@ -556,8 +556,10 @@ static func _restored_pairs(
 ## class (4.7.2 object.cpp L319-326), so pack stores a C# field named like an engine property
 ## (packed_scene.cpp L883) in the engine property's place. The packed state is rewritten to hold
 ## the engine's value there, as an editor save does; clashes holds one clause per distinct
-## (script, name) saying so.
+## (script, name) saying so. Each TabContainer under root first gets its tab bar's current tab
+## (SceneTabs.store_currents), so pack stores the bar's page.
 static func pack_native(root: Node) -> Dictionary:
+	SceneTabs.store_currents(root)
 	var packed := PackedScene.new()
 	var error: int = packed.pack(root)
 	if error != OK:
@@ -798,10 +800,13 @@ static func _droppable(entry: Dictionary, property: String, value: Variant) -> b
 
 
 ## What node reads for property as a save stores it: the engine's value for one of hidden, the
-## engine properties a script member of the same name hides (_hidden_names), else node.get.
+## engine properties a script member of the same name hides (_hidden_names), null for a
+## TabContainer tab property past its tabs (SceneTabs.is_past_tabs), else node.get.
 static func _loaded_value(node: Node, property: String, hidden: PackedStringArray) -> Variant:
 	if hidden.has(property):
 		return ClassDB.class_get_property(node, property)
+	if node is TabContainer and SceneTabs.is_past_tabs(node as TabContainer, property):
+		return null
 	return node.get(property)
 
 

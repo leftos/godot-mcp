@@ -5,14 +5,17 @@ extends RefCounted
 ## the sampler's own time, and at the watch's end summarises each series (nearest-rank percentiles,
 ## its maximum and the frame of it, its mean and its spikes) and frees it, so no series leaves the
 ## game. A built-in monitor is named by its path as Performance.get_monitor_name gives it, which is
-## not bound to scripts, so NAMES copies 4.7.2's table (main/performance.cpp L165-237) in Monitor
-## enum order. frame_ms is the wall time between the stamps of two frames the watch sees;
+## not bound to scripts, so monitor_names copies the engine's table in Monitor enum order: 4.7.2's
+## (main/performance.cpp L165-237) and 4.8's (L174-246), leaving out an entry whose Performance
+## constant the engine's ClassDB lacks. frame_ms is the wall time between the stamps of two frames
+## the watch sees;
 ## frame_work_ms is the time from a frame's process_frame stamp to RenderingServer.frame_pre_draw,
 ## free of the frame cap and vsync; a custom monitor is read by its id through
 ## Performance.get_custom_monitor, which calls the game's callable.
 
-## Every Performance.Monitor constant and its get_monitor_name path in Godot 4.7.2, in enum order.
-const NAMES := {
+## Every Performance.Monitor constant and its get_monitor_name path in Godot 4.8, in enum order,
+## 4.8's streaming texture monitor last.
+const ALL_NAMES := {
 	"TIME_FPS": "time/fps",
 	"TIME_PROCESS": "time/process",
 	"TIME_PHYSICS_PROCESS": "time/physics_process",
@@ -72,6 +75,7 @@ const NAMES := {
 	"NAVIGATION_3D_EDGE_CONNECTION_COUNT": "navigation_3d/edges_connected",
 	"NAVIGATION_3D_EDGE_FREE_COUNT": "navigation_3d/edges_free",
 	"NAVIGATION_3D_OBSTACLE_COUNT": "navigation_3d/obstacles",
+	"RENDER_STREAMING_TEXTURE_MEM_USED": "video/streaming_texture_mem_used",
 }
 const FRAME_MS := "frame_ms"
 const FRAME_WORK_MS := "frame_work_ms"
@@ -106,6 +110,18 @@ const COST_WARNING := (
 	"sampling took %.2f ms a frame on average (%d %s), which slows the frames it watches; watch "
 	+ "fewer tracks"
 )
+## ALL_NAMES without each entry whose Performance constant the engine's ClassDB lacks: 4.8's
+## streaming texture monitor on 4.7.2 (4.8 performance.h L128, performance.cpp L145, L243).
+static var monitor_names: Dictionary = _names()
+
+
+## ALL_NAMES without each entry whose Performance constant the engine's ClassDB lacks.
+static func _names() -> Dictionary:
+	var names: Dictionary = ALL_NAMES.duplicate()
+	for constant: String in names.keys():
+		if not ClassDB.class_has_integer_constant("Performance", constant):
+			names.erase(constant)
+	return names
 
 
 ## A watch's monitor state from params.monitors, or the refusal of the first name that names no
@@ -157,12 +173,12 @@ static func _resolve(name: String) -> Variant:
 		return _new_monitor(name, "frame", 0)
 	if name == FRAME_WORK_MS:
 		return _new_monitor(name, "work", 0)
-	var constant: Variant = NAMES.find_key(name)
+	var constant: Variant = monitor_names.find_key(name)
 	if constant != null:
 		var id: int = ClassDB.class_get_integer_constant("Performance", constant)
 		return _new_monitor(name, "builtin", id)
 	if not Performance.has_custom_monitor(name):
-		return NO_MONITOR % [name, NAMES.size()]
+		return NO_MONITOR % [name, monitor_names.size()]
 	var first: Variant = Performance.get_custom_monitor(name)
 	if not _is_number(first):
 		return NOT_A_NUMBER % [name, type_string(typeof(first))]

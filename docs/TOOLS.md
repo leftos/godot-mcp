@@ -320,7 +320,7 @@ For an agent driving a Godot project through this server: which tool fits a job,
 
   In Godot 4.7.2 each "Reload from disk" logs `Something attempted to free the root Node of a scene` (the editor guard in `Node`'s `NOTIFICATION_PREDELETE`), leaves the old root in the viewport and brings the new one back renamed (`Root2`). It is the engine's, with or without input, so expect one such error in `get_errors` per reload.
 
-  The editor's `progress_dialog.cpp:183 Parameter "current_window" is null` error and its exit leak report are left out of `get_debug_output`, the run log and `get_errors`.
+  The editor's `progress_dialog.cpp:183` (4.8: `:194`) `Parameter "current_window" is null` error and its exit leak report are left out of `get_debug_output`, the run log and `get_errors`.
 - **Stop:** `stop_project` closes the editor through its own close request (10 s of load-adjusted time before a kill), and refuses while it has unsaved scenes (see `stop_project`). `restart_project` refuses an editor: stop it and run `run_editor` again.
 
 ### `editor`

@@ -27,6 +27,8 @@ const SERVER_CURRENT_PAGES := [
 const SERVER_CURRENT_LINES := ["current_tab = 2", 'tab_1/title = "Net"', "tab_3/disabled = true"]
 
 var tabs_scene: String = RunDir.path("tabs_edit.tscn")
+var shadow_scene: String = RunDir.path("tabs_shadow.tscn")
+var shadow_script: String = RunDir.path("tabs_shadow_current.gd")
 var _ops: GDScript = load(
 	ProjectSettings.globalize_path("res://").path_join(SCENE_OPS_SCRIPT).simplify_path()
 )
@@ -125,6 +127,19 @@ func test_deleting_a_page_shifts_tab_properties() -> void:
 	var tab_lines: Array = ["current_tab = 0", 'tab_0/title = "Net"', "tab_2/disabled = true"]
 	var expected: String = _tabs_text(pages, tab_lines)
 	assert_eq(_saved(tabs_scene), expected, "the title and disabled follow their pages")
+	_remove_scene(tabs_scene)
+
+
+func test_deleting_a_page_before_the_current_one_keeps_its_page_current() -> void:
+	_write(tabs_scene, _tabs_text(SERVER_CURRENT_PAGES, SERVER_CURRENT_LINES))
+	var params: Dictionary = {"scene": tabs_scene, "nodePaths": ["Tabs/Sound"]}
+
+	var deleted: Dictionary = _ops.edit_scene("delete_nodes", params)
+
+	assert_eq(_warning_of(deleted), "", "no warning: %s" % deleted)
+	var tab_lines: Array = ["current_tab = 1", 'tab_0/title = "Net"', "tab_2/disabled = true"]
+	var expected: String = _tabs_text(SERVER_CURRENT_PAGES.slice(1), tab_lines)
+	assert_eq(_saved(tabs_scene), expected, "Server stays current, now at index 1")
 	_remove_scene(tabs_scene)
 
 
@@ -246,6 +261,108 @@ func test_a_non_tab_parent_is_unaffected() -> void:
 	]
 	assert_eq(_saved(tabs_scene), _text(head + inserted + tail), "only the new section")
 	_remove_scene(tabs_scene)
+
+
+func test_setting_current_tab_is_refused_and_leaves_the_file_unchanged() -> void:
+	var text: String = _tabs_text(PAGES, TABS_LINES)
+	_write(tabs_scene, text)
+	var update: Dictionary = {"nodePath": "Tabs", "property": "current_tab", "value": 2}
+
+	var edited: Dictionary = _ops.edit_scene(
+		"set_node_properties", {"scene": tabs_scene, "updates": [update]}
+	)
+
+	var refusal: String = (
+		"Property 'current_tab' on 'Tabs' did not take the value: " + "it read 0 after the set."
+	)
+	assert_eq(edited, {"ok": false, "error": refusal}, "refused as the inspector refuses it")
+	assert_eq(_saved(tabs_scene), text, "the file is unchanged")
+	_remove_scene(tabs_scene)
+
+
+func test_adding_a_tab_container_with_a_current_tab_is_refused() -> void:
+	var text: String = _text(
+		[
+			'[gd_scene format=3 uid="%s"]' % TABS_UID,
+			"",
+			'[node name="Root" type="Control" unique_id=1001]',
+			"layout_mode = 3",
+			"anchors_preset = 15",
+			"anchor_right = 1.0",
+			"anchor_bottom = 1.0",
+			"grow_horizontal = 2",
+			"grow_vertical = 2",
+		]
+	)
+	_write(tabs_scene, text)
+	var params: Dictionary = {
+		"scene": tabs_scene,
+		"parent": ".",
+		"nodeType": "TabContainer",
+		"nodeName": "Tabs",
+		"properties": {"current_tab": 1},
+	}
+
+	var added: Dictionary = _ops.edit_scene("add_node", params)
+
+	var refusal: String = (
+		"Property 'current_tab' on 'Tabs' did not take the value: " + "it read -1 after the set."
+	)
+	assert_eq(added, {"ok": false, "error": refusal}, "refused as the inspector refuses it")
+	assert_eq(_saved(tabs_scene), text, "the file is unchanged")
+	_remove_scene(tabs_scene)
+
+
+func test_a_script_hiding_current_tab_keeps_the_right_page_after_a_move() -> void:
+	_write(shadow_script, _shadow_script_source())
+	var text: String = _with_script(
+		_tabs_text(SERVER_CURRENT_PAGES, SERVER_CURRENT_LINES), shadow_script
+	)
+	_write(shadow_scene, text)
+	var params: Dictionary = {
+		"scene": shadow_scene, "nodePath": "Tabs/Sound", "position": {"after": "Controls"}
+	}
+
+	var moved: Dictionary = _ops.edit_scene("move_node", params)
+
+	assert_eq(moved.get("ok", false), true, "the move passes: %s" % moved)
+	var pages: Array = [
+		SERVER_CURRENT_PAGES[1],
+		SERVER_CURRENT_PAGES[2],
+		SERVER_CURRENT_PAGES[3],
+		SERVER_CURRENT_PAGES[0],
+	]
+	var tab_lines: Array = ["current_tab = 1", 'tab_0/title = "Net"', "tab_2/disabled = true"]
+	var expected: String = _with_script(_tabs_text(pages, tab_lines), shadow_script)
+	assert_eq(_saved(shadow_scene), expected, "Server stays current at index 1")
+	_remove_scene(shadow_scene)
+
+
+## A TabContainer script whose _get hides current_tab as 0 and whose _set swallows writes to it,
+## as a script member of that name does.
+func _shadow_script_source() -> String:
+	return (
+		"extends TabContainer\n\n\n"
+		+ "func _get(property: StringName) -> Variant:\n"
+		+ '\treturn 0 if property == &"current_tab" else null\n\n\n'
+		+ "func _set(property: StringName, _value: Variant) -> bool:\n"
+		+ '\treturn property == &"current_tab"\n'
+	)
+
+
+## text with the script at script_path attached to Tabs: the scene header loading it as its one
+## resource and script = ExtResource("1") as the last line of Tabs' section.
+func _with_script(text: String, script_path: String) -> String:
+	var tabs: String = '[node name="Tabs" type="TabContainer" parent="." unique_id=1002]'
+	var start: int = text.find(tabs)
+	var end: int = text.find("\n\n", start)
+	var header: String = '[gd_scene format=3 uid="%s"]' % TABS_UID
+	var loaded: String = (
+		'[gd_scene load_steps=2 format=3 uid="%s"]\n\n' % TABS_UID
+		+ '[ext_resource type="Script" path="%s" id="1"]' % script_path
+	)
+	var attached: String = text.substr(0, end) + '\nscript = ExtResource("1")' + text.substr(end)
+	return attached.replace(header, loaded)
 
 
 ## The fixture's text: Root, then Tabs storing tab_lines after layout_mode, then pages ([name,

@@ -10,15 +10,16 @@ const FRAME_REFUSAL := "frame_control does not pause or step an editor session."
 const EDITOR_ONLY_REFUSAL := "%s answers only in an editor session."
 ## The commands only an editor session answers (godot_mcp_editor.gd).
 const EDITOR_COMMANDS: PackedStringArray = ["editor", "editor_state", "editor_unsaved"]
-## The progress dialog's line that logs the noise (is_noise).
-const PROGRESS_DIALOG_LINE := 183
+## The progress dialog's line that logs the noise: 4.7.2's 183 and 4.8's 194 (is_noise).
+const PROGRESS_DIALOG_LINES: Array[int] = [183, 194]
 
 
 ## Whether a logged entry is the error a --script editor logs each time it shows a progress
-## dialog (4.7.2 editor/gui/progress_dialog.cpp L183, ERR_FAIL_NULL(current_window)): the editor
-## makes a SceneTree before it reads --script and never frees it (main/main.cpp L4361-4363).
+## dialog (4.7.2 editor/gui/progress_dialog.cpp L183, 4.8 L194, ERR_FAIL_NULL(current_window)):
+## the editor makes a SceneTree before it reads --script and never frees it (main/main.cpp
+## L4361-4363).
 static func is_noise(file: String, line: int) -> bool:
-	return line == PROGRESS_DIALOG_LINE and file.ends_with("progress_dialog.cpp")
+	return line in PROGRESS_DIALOG_LINES and file.ends_with("progress_dialog.cpp")
 
 
 ## Why command cannot run, or empty when it can: an editor refuses preview_scene and every

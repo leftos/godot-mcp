@@ -10,6 +10,7 @@ const SceneEdit := preload("scene_edit.gd")
 const SceneFiles := preload("scene_files.gd")
 const SceneNodes := preload("scene_nodes.gd")
 const ScenePaths := preload("scene_paths.gd")
+const SceneTabs := preload("scene_tabs.gd")
 const SceneValues := preload("scene_values.gd")
 const Json := preload("../bridge/godot_mcp_json.gd")
 const SCENE_PREFIX := "res://"
@@ -473,13 +474,16 @@ static func _set_checked(
 	return {"before": SceneValues.to_json(before, root), "after": SceneValues.to_json(after, root)}
 
 
-## The value of property on node: a property path (Json.resolve_path) as _get_path reads it; an
-## engine property of the node's class through ClassDB, so a script member of the same name (a C#
-## field) does not hide it and the read agrees with what a save stores (SceneEdit.pack_native);
-## any other property through node.get.
+## The value of property on node: a property path (Json.resolve_path) as _get_path reads it; a
+## TabContainer's current_tab through its tab bar (SceneTabs.current_tab_of), as the bar holds the
+## page a save stores; an engine property of the node's class through ClassDB, so a script member
+## of the same name (a C# field) does not hide it and the read agrees with what a save stores
+## (SceneEdit.pack_native); any other property through node.get.
 static func _get_prop(node: Node, property: String) -> Variant:
 	if property.contains(":"):
 		return _get_path(node, property)
+	if node is TabContainer and property == "current_tab":
+		return SceneTabs.current_tab_of(node as TabContainer)
 	if _is_engine_property(node, property):
 		return ClassDB.class_get_property(node, property)
 	return node.get(property)

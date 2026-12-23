@@ -22,6 +22,26 @@ public sealed class EditorOutputNoiseTests
     }
 
     [Fact]
+    public void DropsTheProgressDialogSiteLineAtItsGodot48Line()
+    {
+        const string site = "   at: _reparent_and_show (editor/gui/progress_dialog.cpp:194)";
+
+        Feed("PROBE_PRINT before", site, "PROBE_PRINT after");
+
+        Assert.Equal(["PROBE_PRINT before", "PROBE_PRINT after"], _kept);
+    }
+
+    [Fact]
+    public void KeepsADetailLineAtAnotherProgressDialogLine()
+    {
+        const string detail = "   at: _reparent_and_show (editor/gui/progress_dialog.cpp:184)";
+
+        Feed(detail, "next");
+
+        Assert.Equal([detail, "next"], _kept);
+    }
+
+    [Fact]
     public void DropsTheGdscriptBacktraceUnderAProgressDialogError()
     {
         Feed(

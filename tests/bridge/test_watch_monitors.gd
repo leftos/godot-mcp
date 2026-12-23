@@ -25,7 +25,7 @@ const SLOW_CALL_SOURCE := (
 )
 const SERIES_ID := "gdtest/series"
 const NO_MONITOR := (
-	"No monitor 'gdtest/missing': not one of Godot's 59 built-in monitors (such as object/nodes "
+	"No monitor 'gdtest/missing': not one of Godot's %d built-in monitors (such as object/nodes "
 	+ "or raster/total_draw_calls), not frame_ms, and no custom monitor has that id; a game "
 	+ "registers one with Performance.add_custom_monitor."
 )
@@ -53,8 +53,36 @@ var _monitors_script: GDScript = load_bridge_script("godot_mcp_watch_monitors.gd
 func test_the_name_table_has_one_entry_per_monitor_constant_in_enum_order() -> void:
 	var constants: Array = Array(ClassDB.class_get_enum_constants("Performance", "Monitor"))
 	constants.erase("MONITOR_MAX")
-	var names: Dictionary = _monitors_script.NAMES
+	var names: Dictionary = _monitors_script.monitor_names
 	assert_eq(names.keys(), constants, "one entry per Performance.Monitor constant, in enum order")
+	var streaming: String = "RENDER_STREAMING_TEXTURE_MEM_USED"
+	assert_eq(
+		names.has(streaming),
+		ClassDB.class_has_integer_constant("Performance", streaming),
+		"the streaming texture monitor is left out where the engine lacks its constant"
+	)
+
+
+func test_the_streaming_texture_monitor_is_watched_only_where_the_engine_has_it() -> void:
+	var rig: Dictionary = _rig()
+	var watch: Node = rig["watch"]
+	var name: String = "video/streaming_texture_mem_used"
+	var has_constant: bool = ClassDB.class_has_integer_constant(
+		"Performance", "RENDER_STREAMING_TEXTURE_MEM_USED"
+	)
+	var begun: Variant = watch.begin({"monitors": [name]}, test_frame)
+	if has_constant:
+		assert_eq(begun, "", "watched where the engine has the monitor")
+		watch.stop()
+	else:
+		var constants: Array = Array(ClassDB.class_get_enum_constants("Performance", "Monitor"))
+		constants.erase("MONITOR_MAX")
+		assert_eq(
+			begun,
+			NO_MONITOR.replace("gdtest/missing", name) % constants.size(),
+			"refused by name where the engine lacks it"
+		)
+	_free(rig)
 
 
 func test_frame_ms_includes_the_time_options_call_takes() -> void:
@@ -366,7 +394,13 @@ func test_a_constant_built_in_series_has_no_spikes() -> void:
 func test_a_name_that_is_no_monitor_is_refused() -> void:
 	var rig: Dictionary = _rig()
 	var watch: Node = rig["watch"]
-	assert_eq(watch.begin({"monitors": ["gdtest/missing"]}, test_frame), NO_MONITOR, "refused")
+	var constants: Array = Array(ClassDB.class_get_enum_constants("Performance", "Monitor"))
+	constants.erase("MONITOR_MAX")
+	assert_eq(
+		watch.begin({"monitors": ["gdtest/missing"]}, test_frame),
+		NO_MONITOR % constants.size(),
+		"refused"
+	)
 	assert_true(watch._watch.is_empty(), "no watch starts")
 	_free(rig)
 
