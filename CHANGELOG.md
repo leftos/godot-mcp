@@ -2,24 +2,20 @@
 
 What changed in each version of the godot-mcp server, newest first. The version is `VersionPrefix` in `Directory.Build.props`, and the build stamps the commit after a `+` (`0.3.1+<sha>`). Builds before 0.1.0 carry no version.
 
-## Unreleased
+## 0.48.0 - 2026-12-23
 
 ### Added
 
-- Godot 4.8 projects are supported beside 4.7.2 ones.
+- Godot 4.8 projects are supported beside 4.7.2 ones: driving a game, the C# tools, scene edits and stopping work as on 4.7.
 - `run_scratches` can keep a run's step screenshots in a `.tmp` folder you name, out of the 20-run prune.
 
 ### Fixed
 
-- The C# tools (`cs_call`, `cs_get`, `cs_set`, `cs_members`, `run_csharp` and C# state reads) work in Godot 4.8 projects.
-- On Godot 4.8, headless edits of a `TabContainer`'s pages save the right current page, and editor sessions no longer report a known harmless error.
-- On Godot 4.8, `scroll` pans move as far as on 4.7, right-to-left list clicks hit their item, and Alt+Enter cannot reveal a hidden game.
 - Text over several lines in `project.godot`, such as a long description, no longer hides the settings after it, such as a custom user data folder.
-- Headless scene edits keep untouched nodes as written when Godot 4.8 saves a 4.7 scene, and no longer lose some edits to multi-line text.
+- Headless scene edits no longer lose some edits to multi-line text.
 - A real-time clip keeps its true length and timing when the video encoder is slow or stalls.
 - A Godot of another version than a C# project's `Godot.NET.Sdk` no longer rewrites its `.csproj`: imports and `run_editor` are refused first.
 - A second `stop_project`, even one overlapping the first, no longer reports the folder free while a killed game or a process it left may still hold it.
-- On Godot 4.8, `stop_project` and `restart_project` end and list the programs a game left running, as on 4.7, even after the game quit by itself.
 - On a busy machine, `stop_project` and `restart_project` no longer lose the exit code of a game that quit but was slow to end.
 
 ### For agents
@@ -27,7 +23,11 @@ What changed in each version of the godot-mcp server, newest first. The version 
 - `run_scratches`: `options.capture` takes `folder` (`.tmp/<name>`, one per run); each shot is `<folder>/<scene>/<index>-<step>.png`. The command line has no flag for it.
 - `watch` takes Godot 4.8's `video/streaming_texture_mem_used` monitor.
 - Real-time clips: `clip.seconds` and frame times come from the capture helper's clock, and a clip stalled over its stop ends at the stop.
-- `stop_project`: such a game stays in `gameStillRunning` or the could-not-be-opened warning until its handle shows it gone.
+- `stop_project`: a killed game stays in `gameStillRunning` or the could-not-be-opened warning until its handle shows it gone, and a second stop waits for it even while the first still runs.
+- `stop_project` and `restart_project`: `leftRunning` and `previousLeftRunning` can come with `alreadyExited` and `previousAlreadyExited` true, for programs left by a game that had quit by itself; a run's are ended, an editor session's only waited for and listed.
+- `run_editor`, and any launch or prep whose import is due, refuse a C# project whose `Godot.NET.Sdk` names another Godot minor than the one `GODOT_PATH` starts.
+- The C# tools (`cs_call`, `cs_get`, `cs_set`, `cs_members`, `run_csharp`, C# state reads) work on Godot 4.8; a claim that they need 4.7 is stale.
+- Godot 4.8.0 itself: a button enabled while it is pressed fires `pressed` at the release, and a dialog's `title` reads `""` unless the game set it, so match the dialog by its node or text.
 
 ## 0.47.1 - 2026-11-23
 
