@@ -920,10 +920,13 @@ public sealed class StopKilledGameTests : IAsyncDisposable
         using FakeBridge bridge = await LaunchAsync(Project("game"), game.Id);
         DateTime created = child.StartTime;
         _sessions.OpenLeftChildren = (gameProcess, listing, logger) => OpenRefusingThePing(gameProcess, listing, logger, created);
+        GodotSession session = _sessions.Resolve("server");
 
         Task<StopResult> stop = _sessions.StopAsync("server", cancellation);
         await QuitAsync(bridge, game, withItsChildren: false);
         await EndWrapperByItsInputAsync(wrapper);
+        // The clock stands still until the stop has seen the wrapper go, so the wrapper's second cannot run out first.
+        await RegistryHarness.WaitUntilAsync(() => session.LeftStillRunning.Count > 0, stop).WaitAsync(RegistryHarness.HangGuard, cancellation);
         await RegistryHarness.AdvanceUntilDoneAsync(_time, stop, cancellation);
         StopResult result = await stop;
 
