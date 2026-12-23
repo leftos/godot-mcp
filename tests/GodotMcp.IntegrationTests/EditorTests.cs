@@ -172,6 +172,10 @@ public sealed class EditorTests : IClassFixture<OpenedProbeProject>, IAsyncDispo
     {
         CancellationToken token = TestContext.Current.CancellationToken;
         await RunEditorAsync(token);
+        // The editor opens on the main screen the project's layout last saved, which another test of the class may have left at
+        // Script, and lays it out after the bridge has connected: the 2D screen is asked for, and its View menu waited for.
+        _ = await RunScriptAsync("EditorInterface.set_main_screen_editor(\"2D\")\n\treturn true", token);
+        _ = await _runtime.WaitForAsync(new WaitCondition(Text: "View"), ScriptTimeoutMs, Session, token);
 
         JsonNode clicked = JsonNode.Parse(await _runtime.ClickAsync(new InputTarget(Text: "View"), session: Session, cancellationToken: token))!;
 
