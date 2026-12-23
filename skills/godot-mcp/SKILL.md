@@ -120,7 +120,7 @@ Each scene plays in a fresh headless game.
 
 `options.watch {tracks}` watches the scene from its first step and returns the timeline as the scene's `watch`.
 
-A windowed run's `options.capture {steps?, screenshot: true}` shoots the steps it names, each at its until's met frame or the end of its pace, into `.godot/godot-mcp/scratch-<runId>/` and lists the file as the step's `details[].screenshot`, which `only: "red"` drops for green steps.
+A windowed run's `options.capture {steps?, screenshot: true, folder?}` shoots the steps it names, each at its until's met frame or the end of its pace, into `.godot/godot-mcp/scratch-<runId>/` and lists the file as the step's `details[].screenshot`, which `only: "red"` drops for green steps. Later runs prune that folder: pass `folder: ".tmp/<name>"`, one per run, to keep the shots.
 
 For a step whose root's optional `GetStepShotUntil(int)` gives a `wait_for` condition, the shot is taken at the first drawn frame that holds within its pace, or before its until is met.
 

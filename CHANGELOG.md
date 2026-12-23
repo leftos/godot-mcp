@@ -4,12 +4,17 @@ What changed in each version of the godot-mcp server, newest first. The version 
 
 ## Unreleased
 
+### Added
+
+- `run_scratches` can keep a run's step screenshots in a `.tmp` folder you name, out of the 20-run prune.
+
 ### Fixed
 
 - A second `stop_project` no longer reports a killed game's folder free when Windows' process list misses the game or cannot be read.
 
 ### For agents
 
+- `run_scratches`: `options.capture` takes `folder` (`.tmp/<name>`, one per run); each shot is `<folder>/<scene>/<index>-<step>.png`. The command line has no flag for it.
 - `stop_project`: such a game stays in `gameStillRunning` or the could-not-be-opened warning until its handle shows it gone.
 
 ## 0.47.1 - 2026-11-23

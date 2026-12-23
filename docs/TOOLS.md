@@ -950,7 +950,7 @@ There is no tool for it: Godot's own debug drawing answers, through tools that e
 
   A value with no `=`, an empty scene, an amount that is no finite number (or `derived` for `--ceiling`) or an empty token is refused with the form the option takes (`godot-mcp: --ceiling takes <scene>=<seconds|derived> or <scene>#<batch>=<seconds|derived>, not '<value>'.`), exit 2.
 
-  `--capture` sets `options.capture` to `{screenshot: true}`, so every played step is shot, and each `--capture-step` adds one token to `capture.steps`, so only those are. `--capture-step` without `--capture` is refused with `--capture-step needs --capture`. The command holds no other check: the tool's own refusals, such as `audible` or `capture` without `windowed`, a ceiling out of range or a scene not in the plan, are what it prints.
+  `--capture` sets `options.capture` to `{screenshot: true}`, so every played step is shot, and each `--capture-step` adds one token to `capture.steps`, so only those are. `--capture-step` without `--capture` is refused with `--capture-step needs --capture`. No flag sets `capture.folder`. The command holds no other check: the tool's own refusals, such as `audible` or `capture` without `windowed`, a ceiling out of range or a scene not in the plan, are what it prints.
 
   Each `--user-arg` adds one element to `options.userArgs` and each `--engine-arg` one to `options.engineArgs`, in order. Their value is the next argument as it stands, even one that begins with `--` (`--user-arg --shadow-quality=Low`), and the tool's own checks refuse what they refuse.
 
@@ -1096,7 +1096,7 @@ There is no tool for it: Godot's own debug drawing answers, through tools that e
 
   `windowed` (default false) plays each scene in a hidden, off-screen window instead of headless, still quiet and still exempt from the folder agreement, so `take_screenshot`, `capture_frames` and `watch` work on its session (name it with `options.session` in a background run); paces, untils and verdicts are the same, and the `engineArgs` rules are unchanged.
 
-  `capture {steps?, screenshot: true}` takes a screenshot at chosen steps of each scene, and needs `windowed: true`: without it the call is refused when planned, `options.capture needs options.windowed: true, since a headless scene draws no frames`.
+  `capture {steps?, screenshot: true, folder?}` takes a screenshot at chosen steps of each scene, and needs `windowed: true`: without it the call is refused when planned, `options.capture needs options.windowed: true, since a headless scene draws no frames`.
 
   `steps` is an array of step indices (counted from 0), exact step names or inclusive ranges (`"2-5"`), or an object mapping a scene name to such an array, as `options.steps` takes; an array (or a lone token) applies to every scene, and left out, every played step is shot. A scene the object leaves out has every played step shot.
 
@@ -1118,11 +1118,17 @@ There is no tool for it: Godot's own debug drawing answers, through tools that e
 
   The game resumes after each shot, so the walk goes on as without it. The file is `<project>/.godot/godot-mcp/scratch-<runId>/<scene folder>/<index>-<step>.png`, the step name made file-safe, and its absolute path is the step's `screenshot` in `details`, beside the `window` and `viewport` sizes it was taken in; no preview image comes back.
 
+  `folder` keeps the shots out of the prune below: a folder under the checkout's `.tmp/` (`.tmp/shots`), or the main checkout's `.tmp` named by its full path. Each shot is then `<folder>/<scene folder>/<index>-<step>.png`, and nothing prunes it. It is made at the run's start and held to `take_screenshot`'s `.tmp` rule when planned, then and at each write.
+
+  Use one folder per run: a later run, or one at the same time, replaces files of the same name and leaves the others, so shots of two runs mix. In a linked worktree `.tmp/` is that worktree's own and goes when it is removed.
+
+  Refused before launch, each starting `options.capture.folder <folder>: `: a folder outside the two `.tmp` folders (`run_scratches writes its shots only into the checkout's or the main checkout's .tmp folder`), a project in no git checkout, and a folder that is a file or lies under one (`<path> is a file, not a folder`). An empty one is refused too.
+
   A shot that is not its window's size adds `the screenshot at step <i> '<name>': <the letterbox warning>` to the scene's `warnings` and leaves the step green.
 
   The scene folder is the scene's name made file-safe. When two or more scenes of the plan reduce to the same folder (compared without case) each gets `.<plan position>` (`Fight.0`, `Fight.1`), a scene's replay alone writes to `<folder>.alone/`, and a Windows device name (`CON`, `NUL`, `COM1`) gets a trailing `_`. A replay overwrites the files of the same path.
 
-  A scene with a shot always lists its `details`, a compact green step with a shot becoming an object. `only: "red"` drops a green step's `screenshot` path with the step, though the file exists. At each run start the project's log folder keeps the 20 newest `scratch-<runId>` shot folders, as it keeps the newest run logs, and deletes the rest: a folder that is a link is unlinked, never followed, and one that cannot be deleted is logged and left.
+  A scene with a shot always lists its `details`, a compact green step with a shot becoming an object. `only: "red"` drops a green step's `screenshot` path with the step, though the file exists. At each run start the project's log folder keeps the 20 newest `scratch-<runId>` shot folders, as it keeps the newest run logs, and deletes the rest (never a `capture.folder`): a folder that is a link is unlinked, never followed, and one that cannot be deleted is logged and left.
 
   A shot that fails is a scene warning `the screenshot at step <index> '<name>' failed: <reason>`, never a red step, and an until whose met frame could not be saved stays met.
 

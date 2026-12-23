@@ -181,6 +181,54 @@ public sealed class ScratchLookRunTests : ScratchRunBase
     }
 
     [Fact(Timeout = TestTimeouts.OwnLaunchMs)]
+    public async Task AWindowedRunShootsIntoTheCaptureFolderGiven()
+    {
+        CancellationToken cancellation = TestContext.Current.CancellationToken;
+        foreach (string file in new[] { "scratch_until_released.gd", $"{Released}.tscn" })
+        {
+            File.Copy(Path.Combine(RepoPaths.InputProbe, "scratch_until", file), Path.Combine(_probe.Directory, "scratch", file));
+        }
+
+        Directory.CreateDirectory(Path.Combine(_probe.Directory, ".godot"));
+        await File.WriteAllTextAsync(Path.Combine(_probe.Directory, ".godot", "scratch_released.marker"), "released", cancellation);
+        string kept = $"gmcp-661-{Guid.NewGuid():N}";
+        ScratchCaptureOptions capture = new(
+            Steps: JsonSerializer.SerializeToElement(new object[] { 0, "done" }),
+            Screenshot: true,
+            Folder: $".tmp/{kept}"
+        );
+        string? keptFolder = null;
+        try
+        {
+            JsonObject scene = ScratchRunnerTests.Single(
+                await RunAsync(_probe.Directory, [Released], new ScratchOptions(Windowed: true, Capture: capture), cancellation)
+            );
+
+            Assert.Equal("green", scene["verdict"]!.GetValue<string>());
+            Assert.Null(scene["warnings"]);
+            string runId = Path.GetFileNameWithoutExtension(scene["log"]!.GetValue<string>())[^"yyyyMMddTHHmmss-xxxx".Length..];
+            JsonArray details = scene["details"]!.AsArray();
+            Assert.Equal(2, details.Count);
+            foreach ((JsonNode? step, string name) in details.Zip(["0-hold.png", "1-done.png"]))
+            {
+                string shot = Path.GetFullPath(step!["screenshot"]!.GetValue<string>());
+                keptFolder ??= Path.GetDirectoryName(Path.GetDirectoryName(shot));
+                Assert.EndsWith(Path.Combine(".tmp", kept, Released, name), shot, StringComparison.Ordinal);
+                Assert.True(File.Exists(shot), shot);
+            }
+
+            Assert.False(Directory.Exists(Path.Combine(_probe.Directory, ".godot", "godot-mcp", $"scratch-{runId}")));
+        }
+        finally
+        {
+            if (keptFolder is not null && Directory.Exists(keptFolder))
+            {
+                Directory.Delete(keptFolder, recursive: true);
+            }
+        }
+    }
+
+    [Fact(Timeout = TestTimeouts.OwnLaunchMs)]
     public async Task ACaptureMapShootsEachSceneAtItsOwnSteps()
     {
         CancellationToken cancellation = TestContext.Current.CancellationToken;

@@ -219,6 +219,12 @@ internal sealed record ScratchCapture(IReadOnlyList<ScratchStepToken>? Steps)
     public IReadOnlyDictionary<string, IReadOnlyList<ScratchStepToken>> StepsByScene { get; init; } =
         ReadOnlyDictionary<string, IReadOnlyList<ScratchStepToken>>.Empty;
 
+    /// <summary>
+    /// options.capture.folder resolved to its absolute path, held to the .tmp folders; null keeps the shots in the run's own
+    /// folder (ShotRoot).
+    /// </summary>
+    public string? Folder { get; init; }
+
     /// <summary>The tokens the scene named <paramref name="scene"/> shoots; null shoots every played step.</summary>
     public IReadOnlyList<ScratchStepToken>? StepsFor(string scene) => Steps ?? StepsByScene.GetValueOrDefault(scene);
 }
@@ -646,10 +652,7 @@ internal sealed class ScratchRun
         );
         ScratchRunLogs.Prune(ProjectPrep.LogFolder(plan.ProjectDir), ScratchRunLogs.Kept, registry.Logger);
         ScratchRunLogs.PruneShots(ProjectPrep.LogFolder(plan.ProjectDir), ScratchRunLogs.Kept, registry.Logger);
-        if (plan.Capture is not null)
-        {
-            CreateShotRoot(ProjectPrep.LogFolder(plan.ProjectDir), context.RunId, registry.Logger);
-        }
+        CreateShotFolders(plan, context.RunId, registry.Logger);
 
         PrepResult prep = plan.Prepare
             ? await registry.PrepareFolderAsync(plan.ProjectDir, cancellationToken)
@@ -1142,7 +1145,17 @@ internal sealed class ScratchRun
     /// the scene's run shoots into (<see cref="ShotFolders"/>) and the step name made file-safe (<see cref="FileSafe"/>).
     /// </summary>
     internal static string ShotPath(string logFolder, string runId, string folder, int index, string step) =>
-        Path.Combine(ShotRoot(logFolder, runId), folder, string.Create(CultureInfo.InvariantCulture, $"{index}-{FileSafe(step)}.png"));
+        Path.Combine(ShotRoot(logFolder, runId), folder, ShotFileName(index, step));
+
+    /// <summary>
+    /// Where a step's shot is kept when options.capture.folder is given: &lt;keptFolder&gt;/&lt;folder&gt;/&lt;index&gt;-&lt;step&gt;.png, laid
+    /// out as <see cref="ShotPath"/> lays out the run's own folder.
+    /// </summary>
+    internal static string KeptShotPath(string keptFolder, string folder, int index, string step) =>
+        Path.Combine(keptFolder, folder, ShotFileName(index, step));
+
+    /// <summary>A step's shot file name, &lt;index&gt;-&lt;step&gt;.png, the step name made file-safe (<see cref="FileSafe"/>).</summary>
+    private static string ShotFileName(int index, string step) => string.Create(CultureInfo.InvariantCulture, $"{index}-{FileSafe(step)}.png");
 
     /// <summary>The folder every scene of a run keeps its shots under: &lt;logFolder&gt;/scratch-&lt;runId&gt;.</summary>
     internal static string ShotRoot(string logFolder, string runId) => Path.Combine(logFolder, $"scratch-{runId}");
@@ -1161,6 +1174,50 @@ internal sealed class ScratchRun
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
             Log.ScratchShotFolderFailed(logger, e, root);
+        }
+    }
+
+    /// <summary>
+    /// Creates options.capture.folder once before any scene starts, held to the .tmp folders again first, so no scene's failed
+    /// copy removes it under the others; a refusal or a failure is logged and the run goes on, each shot then failing as a
+    /// step warning.
+    /// </summary>
+    internal static void CreateKeptFolder(string projectDir, string keptFolder, ILogger logger)
+    {
+        try
+        {
+            OutputTarget target = ScreenshotTarget.ResolveInTmp(
+                OutputPlaces.Find(projectDir, logger),
+                Path.Combine(keptFolder, "shot.png"),
+                overwrite: true,
+                ScratchTools.ToolName
+            );
+            Directory.CreateDirectory(Path.GetDirectoryName(target.FullPath)!);
+        }
+        catch (Exception e) when (e is McpException or IOException or UnauthorizedAccessException)
+        {
+            Log.ScratchShotFolderFailed(logger, e, keptFolder);
+        }
+    }
+
+    /// <summary>
+    /// Makes the folder this run keeps its shots in before any scene plays: options.capture.folder when given, else the run's
+    /// own folder (<see cref="ShotRoot"/>).
+    /// </summary>
+    private static void CreateShotFolders(ScratchPlan plan, string runId, ILogger logger)
+    {
+        if (plan.Capture is null)
+        {
+            return;
+        }
+
+        if (plan.Capture.Folder is { } kept)
+        {
+            CreateKeptFolder(plan.ProjectDir, kept, logger);
+        }
+        else
+        {
+            CreateShotRoot(ProjectPrep.LogFolder(plan.ProjectDir), runId, logger);
         }
     }
 
@@ -2205,7 +2262,8 @@ internal sealed class ScratchRun
     /// <summary>
     /// The shot of a step options.capture names whose play went through: an until's or a shot condition's met frame, which its
     /// wait_for captured, or for a paced step the frame after its pace, taken as take_screenshot takes one; copied to the run's
-    /// folder (<see cref="ShotPath"/>). Its path with the window's and the viewport's size and the warning they give, or the
+    /// folder (<see cref="ShotPath"/>), or to options.capture.folder when given (<see cref="KeptShotPath"/>), held to the .tmp
+    /// folders again at the write. Its path with the window's and the viewport's size and the warning they give, or the
     /// step's warning when it failed, the shot failure its play already gave included; nothing for a step not shot.
     /// </summary>
     private async Task<StepShot> ShotAsync(GodotSession session, int index, StepPlay played, CancellationToken limit)
@@ -2222,10 +2280,16 @@ internal sealed class ScratchRun
         }
 
         StepShotSizes sizes = ShotSizes(reply, index, _names[index]);
-        string destination = ShotPath(ProjectPrep.LogFolder(_plan.ProjectDir), _runId, _shotFolder, index, _names[index]);
         try
         {
             _places ??= OutputPlaces.Find(_plan.ProjectDir, _registry.Logger);
+            if (_plan.Capture!.Folder is { } kept)
+            {
+                string keptPath = SaveKept(capture, KeptShotPath(kept, _shotFolder, index, _names[index]), _places);
+                return new StepShot(keptPath, sizes.Window, sizes.Viewport, sizes.Warning);
+            }
+
+            string destination = ShotPath(ProjectPrep.LogFolder(_plan.ProjectDir), _runId, _shotFolder, index, _names[index]);
             ScreenshotTarget.SaveToRunFolder(capture, destination, _places);
             return new StepShot(destination, sizes.Window, sizes.Viewport, sizes.Warning);
         }
@@ -2233,6 +2297,19 @@ internal sealed class ScratchRun
         {
             return new StepShot(null, null, null, ScratchVerdict.ShotFailed(index, _names[index], ScreenshotTarget.ReasonOf(e)));
         }
+    }
+
+    /// <summary>
+    /// Copies the capture to <paramref name="destination"/> under options.capture.folder, held to the .tmp folders again and
+    /// written as crop_screenshot and take_screenshot write theirs, so a link swapped in since the plan's check is refused.
+    /// </summary>
+    /// <returns>The written file's full path.</returns>
+    /// <exception cref="McpException">The destination breaks the .tmp rule now, or the copy failed.</exception>
+    internal static string SaveKept(string capture, string destination, OutputPlaces places)
+    {
+        OutputTarget target = ScreenshotTarget.ResolveInTmp(places, destination, overwrite: true, ScratchTools.ToolName);
+        ScreenshotTarget.SaveInTmp(capture, target, overwrite: true, ScratchTools.ToolName);
+        return target.FullPath;
     }
 
     /// <summary>

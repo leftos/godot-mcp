@@ -488,7 +488,7 @@ internal sealed class ScratchTools(SessionRegistry sessions, CSharpBridge csharp
         List<string> userArgs = UserArgs(profile, scratch, options);
         List<string> engineArgs = EngineArgs(profile, scratch, options);
         List<string> resPaths = ResolveScenes(profile, scratch, scenes);
-        ScratchCapture? capture = PlanCapture(options, resPaths);
+        ScratchCapture? capture = PlanCapture(options, resPaths, projectDir);
         Dictionary<string, SceneCeilings> ceilings = CeilingChoices(options.Ceilings, resPaths);
         CheckMemoryCeilings(options.MemoryCeilings, resPaths);
         (
@@ -558,14 +558,14 @@ internal sealed class ScratchTools(SessionRegistry sessions, CSharpBridge csharp
     private const string StepsLabel = "options.steps";
 
     /// <summary>
-    /// options.capture as the plan holds it: the steps to shoot for every scene or per scene; null when left out, which shoots every
-    /// played step.
+    /// options.capture as the plan holds it: the steps to shoot for every scene or per scene, and the folder to keep the shots in;
+    /// null when left out, which shoots every played step.
     /// </summary>
     /// <exception cref="McpException">
-    /// options.capture is given without options.windowed true, its screenshot is not true, or its steps are not a list of step
-    /// indices, names and ranges or a map of scene names to one.
+    /// options.capture is given without options.windowed true, its screenshot is not true, its steps are not a list of step
+    /// indices, names and ranges or a map of scene names to one, or its folder is empty or outside the .tmp folders.
     /// </exception>
-    private static ScratchCapture? PlanCapture(ScratchOptions options, List<string> resPaths)
+    private static ScratchCapture? PlanCapture(ScratchOptions options, List<string> resPaths, string projectDir)
     {
         if (options.Capture is not { } capture)
         {
@@ -582,9 +582,65 @@ internal sealed class ScratchTools(SessionRegistry sessions, CSharpBridge csharp
             throw new McpException("options.capture.screenshot must be true");
         }
 
-        return capture.Steps is { ValueKind: JsonValueKind.Object } map
+        ScratchCapture planned = capture.Steps is { ValueKind: JsonValueKind.Object } map
             ? CaptureStepsByScene(map, resPaths)
             : new ScratchCapture(CaptureTokens(capture.Steps, CaptureStepsLabel));
+        return planned with { Folder = CaptureFolderOf(capture.Folder, projectDir) };
+    }
+
+    /// <summary>
+    /// options.capture.folder resolved to its absolute path, held to the checkout's and the main checkout's .tmp folders as
+    /// crop_screenshot's options.path is; null when left out. Refused when the folder, or a path above it, is a file.
+    /// </summary>
+    /// <exception cref="McpException">
+    /// The folder is empty or whitespace, is or lies under a file, or a file in it would break the .tmp rule.
+    /// </exception>
+    private static string? CaptureFolderOf(string? folder, string projectDir)
+    {
+        if (folder is null)
+        {
+            return null;
+        }
+
+        if (string.IsNullOrWhiteSpace(folder))
+        {
+            throw new McpException(
+                "options.capture.folder is empty; name a folder under the checkout's .tmp/, such as .tmp/shots, or leave it out to keep the "
+                    + "shots in the run's own folder"
+            );
+        }
+
+        string resolved;
+        try
+        {
+            OutputTarget probe = ScreenshotTarget.ResolveInTmp(projectDir, Path.Combine(folder, "shot.png"), overwrite: true, ToolName, Log.Ambient);
+            resolved = Path.GetDirectoryName(probe.FullPath)!;
+        }
+        catch (McpException e)
+        {
+            throw new McpException($"options.capture.folder {folder}: {e.Message}", e);
+        }
+
+        if (FileAtOrAbove(resolved) is { } file)
+        {
+            throw new McpException($"options.capture.folder {folder}: {file} is a file, not a folder");
+        }
+
+        return resolved;
+    }
+
+    /// <summary>The file <paramref name="folder"/> is, or the file it lies under; null when it is a folder or is not there yet.</summary>
+    private static string? FileAtOrAbove(string folder)
+    {
+        for (string? path = folder; path is not null && !Directory.Exists(path); path = Path.GetDirectoryName(path))
+        {
+            if (File.Exists(path))
+            {
+                return path;
+            }
+        }
+
+        return null;
     }
 
     /// <summary>options.capture.steps as a map of scene names to their own steps, each scene's list checked as a lone token or array is.</summary>
@@ -1693,7 +1749,7 @@ internal sealed record ScratchOptions(
     )]
         bool? Audible = null,
     [property: Description(
-        "{steps?, screenshot: true}: a screenshot at each named step's moment, for a windowed run only (refused without "
+        "{steps?, screenshot: true, folder?}: a screenshot at each named step's moment, for a windowed run only (refused without "
             + "options.windowed: true, since a headless scene draws no frames). steps takes options.steps' tokens, a step index "
             + "counted from 0, a step's exact name or an inclusive range (\"2-5\") (a lone token is a one-item list), for every scene, "
             + "or maps a scene's name to its own list ({\"<Scene>\": steps}, as "
@@ -1703,9 +1759,10 @@ internal sealed record ScratchOptions(
             + "that holds it: within its pace for a paced step, before its until is met for a step with a GetStepUntil "
             + "condition; a condition that never holds leaves the step unshot with a warning. Otherwise a step with a "
             + "GetStepUntil condition is shot on the frame its until is met, and a paced step at the end of its pace. The run "
-            + "goes on after each shot. Each shot is <project>/.godot/godot-mcp/scratch-<runId>/<scene>/<index>-<step>.png (the step "
-            + "name made file-safe), listed as screenshot, its absolute path, in the step's details entry, which a scene with a "
-            + "shot always lists; no preview image. A shot that fails is a warning, never a red step."
+            + "goes on after each shot. Each shot is <project>/.godot/godot-mcp/scratch-<runId>/<scene>/<index>-<step>.png, or "
+            + "<options.capture.folder>/<scene>/<index>-<step>.png when given (the step name made file-safe), listed as "
+            + "screenshot, its absolute path, in the step's details entry, which a scene with a shot always lists; no preview "
+            + "image. A shot that fails is a warning, never a red step."
     )]
         ScratchCaptureOptions? Capture = null,
     [property: Description(
@@ -1727,7 +1784,15 @@ internal sealed record ScratchCaptureOptions(
             + "its own list, a scene left out having every played step shot. Every played step when left out."
     )]
         JsonElement? Steps = null,
-    [property: Description("Must be true: a screenshot at each step's moment.")] bool? Screenshot = null
+    [property: Description("Must be true: a screenshot at each step's moment.")] bool? Screenshot = null,
+    [property: Description(
+        "A folder under the checkout's .tmp/ (a path starting .tmp/, such as .tmp/shots), or the main checkout's .tmp named by its "
+            + "full path, to write the shots into instead of the run's own folder under .godot/godot-mcp, which later runs prune: "
+            + "each shot is <folder>/<scene>/<index>-<step>.png, replacing a file of that name, and the folder is never pruned. Use "
+            + "one folder per run, since a later run replaces files of the same name and leaves the others. Held to the .tmp "
+            + "folders as crop_screenshot's options.path is."
+    )]
+        string? Folder = null
 );
 
 /// <summary>run_scratches' options.watch: the watch every scene's session runs over its steps, as the watch tool's start takes it.</summary>

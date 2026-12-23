@@ -205,15 +205,20 @@ internal static class ScreenshotTarget
     }
 
     /// <summary>
-    /// The refusal of a path outside the .tmp folders: take_screenshot takes path as an argument and points to
-    /// save_screenshot; wait_for and capture_frames take it as options.path.
+    /// The refusal of a path outside the .tmp folders: take_screenshot takes path as an argument and points to save_screenshot;
+    /// wait_for, capture_frames and crop_screenshot take it as options.path; run_scratches takes options.capture.folder and
+    /// writes its shots only there, its refusal naming only the tool and what it writes, the caller prefixing
+    /// options.capture.folder and the folder.
     /// </summary>
     private static string TmpOnlyRefusal(string tool)
     {
         const string Rule = "writes only into the checkout's or the main checkout's .tmp folder";
-        return tool == RuntimeTools.TakeScreenshotToolName
-            ? $"path on {tool} {Rule}; use save_screenshot to write a still elsewhere in the project"
-            : $"options.path on {tool} {Rule}";
+        return tool switch
+        {
+            RuntimeTools.TakeScreenshotToolName => $"path on {tool} {Rule}; use save_screenshot to write a still elsewhere in the project",
+            ScratchTools.ToolName => $"{tool} writes its shots only into the checkout's or the main checkout's .tmp folder",
+            _ => $"options.path on {tool} {Rule}",
+        };
     }
 
     /// <summary>Why a copy failed: the underlying error when the refusal wraps one, else the refusal itself.</summary>

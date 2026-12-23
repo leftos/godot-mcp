@@ -1300,6 +1300,79 @@ public sealed class ScratchValidationTests : IDisposable
         );
 
     [Fact]
+    public void ACaptureFolderUnderTmpIsResolvedIntoThePlan()
+    {
+        // CheckInTmp holds the folder to a checkout's .tmp, so the project is made a checkout of its own: its .tmp is the project's.
+        Git.Run(_project, "init", "--quiet", "--initial-branch=main");
+
+        ScratchPlan plan = Plan(["res://Other.tscn"], FolderOf(".tmp/shots"));
+
+        Assert.Equal(Path.Combine(Path.GetFullPath(_project), ".tmp", "shots"), plan.Capture!.Folder);
+    }
+
+    [Fact]
+    public void ACaptureFolderOutsideTmpIsRefused()
+    {
+        Git.Run(_project, "init", "--quiet", "--initial-branch=main");
+
+        Assert.Equal(
+            "options.capture.folder shots: run_scratches writes its shots only into the checkout's or the main checkout's .tmp folder",
+            Refused(() => Plan(["res://Other.tscn"], FolderOf("shots")))
+        );
+    }
+
+    [Fact]
+    public void ACaptureFolderOfAProjectInNoCheckoutIsRefused() =>
+        Assert.Equal(
+            $"options.capture.folder .tmp/shots: {Path.Combine(".tmp/shots", "shot.png")} is refused: run_scratches writes only into a "
+                + $"git checkout's .tmp folder, and {_project} is in no git checkout",
+            Refused(() => Plan(["res://Other.tscn"], FolderOf(".tmp/shots")))
+        );
+
+    [Fact]
+    public void ACaptureFolderThatIsAFileIsRefused()
+    {
+        Git.Run(_project, "init", "--quiet", "--initial-branch=main");
+        string file = Path.Combine(Path.GetFullPath(_project), ".tmp", "shots");
+        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        File.WriteAllText(file, "a file where the folder goes");
+
+        Assert.Equal(
+            $"options.capture.folder .tmp/shots: {file} is a file, not a folder",
+            Refused(() => Plan(["res://Other.tscn"], FolderOf(".tmp/shots")))
+        );
+    }
+
+    [Fact]
+    public void ACaptureFolderUnderAFileIsRefused()
+    {
+        Git.Run(_project, "init", "--quiet", "--initial-branch=main");
+        string file = Path.Combine(Path.GetFullPath(_project), ".tmp");
+        File.WriteAllText(file, "a file where .tmp goes");
+
+        Assert.Equal(
+            $"options.capture.folder .tmp/shots: {file} is a file, not a folder",
+            Refused(() => Plan(["res://Other.tscn"], FolderOf(".tmp/shots")))
+        );
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void AnEmptyCaptureFolderIsRefused(string folder) =>
+        Assert.Equal(
+            "options.capture.folder is empty; name a folder under the checkout's .tmp/, such as .tmp/shots, or leave it out to keep the "
+                + "shots in the run's own folder",
+            Refused(() => Plan(["res://Other.tscn"], FolderOf(folder)))
+        );
+
+    [Fact]
+    public void ACaptureWithoutFolderKeepsTheRunFolder() =>
+        Assert.Null(
+            Plan(["res://Other.tscn"], new ScratchOptions(Windowed: true, Capture: new ScratchCaptureOptions(Screenshot: true))).Capture!.Folder
+        );
+
+    [Fact]
     public void ACaptureStepTheSceneLacksIsRefusedAsAnUnknownStepIs()
     {
         ScratchStepNames names = new(["open", "fight"], new HashSet<int>());
@@ -1669,6 +1742,9 @@ public sealed class ScratchValidationTests : IDisposable
 
     private static ScratchOptions CaptureOf(string steps) =>
         new(Windowed: true, Capture: new ScratchCaptureOptions(Steps: Tokens(steps), Screenshot: true));
+
+    private static ScratchOptions FolderOf(string folder) =>
+        new(Windowed: true, Capture: new ScratchCaptureOptions(Screenshot: true, Folder: folder));
 
     private string ProfilePath => Path.Combine(_project, ProjectProfile.FileName);
 

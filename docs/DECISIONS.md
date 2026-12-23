@@ -993,6 +993,9 @@ The user's two Godot projects (opening-hand and delve-the-dungeon, both C#, Godo
 59. **Durable docs point into this repo by symbol, and into Godot by line** (GMCP-411; a user ruling for every repo, with an orchestrator decision for the Godot citations). A README, an architecture or subsystem doc, a skill or a decision names this repo's code by symbol, heading or test name, and states no count a command can report, since a line number or a tally goes stale with the next edit.
 
     A citation into the Godot source keeps its file and lines, because it is made against a fixed tag, which it names.
+60. **Step shots are kept by naming a folder, not by a keep flag** (GMCP-661, asked by world-of-intrigue; an orchestrator decision, not an owner ruling). `options.capture.folder` is held to the `.tmp` rule of decision 32 when planned, at the run's start and at each write, so a link swapped in between is refused. Nothing prunes it, and a later run replaces files of the same name.
+
+    - **Ruled out: a keep flag on the run**, which would leave kept folders under `.godot/` with nothing that ever clears them, and no path the caller chose.
 
 ## Wire
 

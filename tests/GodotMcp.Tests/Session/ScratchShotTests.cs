@@ -2,6 +2,7 @@ using System.Text.Json.Nodes;
 using GodotMcp.Server.Session;
 using GodotMcp.Server.Tools;
 using GodotMcp.TestSupport;
+using ModelContextProtocol;
 
 namespace GodotMcp.Tests.Session;
 
@@ -37,6 +38,19 @@ public sealed class ScratchShotTests
             Path.Combine("logs", "scratch-20261101T000000-abcd", "Fight.1", "3-a_b.png"),
             ScratchRun.ShotPath("logs", "20261101T000000-abcd", "Fight.1", 3, "a/b")
         );
+
+    [Fact]
+    public void AKeptShotIsLaidOutAsTheRunFolderShotIs()
+    {
+        string log = Path.Combine(Path.GetTempPath(), "logs");
+        const string id = "20261101T000000-abcd";
+        string keptRoot = Path.Combine(Path.GetTempPath(), "kept");
+
+        Assert.Equal(
+            Path.GetRelativePath(ScratchRun.ShotRoot(log, id), ScratchRun.ShotPath(log, id, "Released", 3, "open the door")),
+            Path.GetRelativePath(keptRoot, ScratchRun.KeptShotPath(keptRoot, "Released", 3, "open the door"))
+        );
+    }
 
     [Fact]
     public void TwoScenesOfTheSameNameInOtherFoldersEachTakeTheirPlaceInThePlan() =>
@@ -100,6 +114,61 @@ public sealed class ScratchShotTests
 
         string warning = Assert.Single(logger.Warnings);
         Assert.Contains(ScratchRun.ShotRoot(logs.Path, "20261101T000000-abcd"), warning, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void TheKeptFolderIsMadeBeforeTheRunsScenes()
+    {
+        using TempDirectory temp = new();
+        string project = CreateCheckout(temp);
+        string kept = Path.Combine(project, ".tmp", "shots");
+        RecordingLogger logger = new();
+
+        ScratchRun.CreateKeptFolder(project, kept, logger);
+
+        Assert.True(Directory.Exists(kept));
+        Assert.Empty(logger.Warnings);
+    }
+
+    [Fact]
+    public void AKeptFolderThatCannotBeMadeIsLoggedNotThrown()
+    {
+        using TempDirectory temp = new();
+        string project = CreateCheckout(temp);
+        string kept = Path.Combine(project, ".tmp", "shots");
+        Directory.CreateDirectory(Path.GetDirectoryName(kept)!);
+        File.WriteAllText(kept, "a file where the folder goes");
+        RecordingLogger logger = new();
+
+        ScratchRun.CreateKeptFolder(project, kept, logger);
+
+        string warning = Assert.Single(logger.Warnings);
+        Assert.Contains(kept, warning, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AKeptShotIsRefusedOnceItsFolderLeadsOutsideTmp()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "junctions are a Windows link");
+        using TempDirectory temp = new();
+        string project = CreateCheckout(temp);
+        var places = OutputPlaces.Find(project, new RecordingLogger());
+        string folder = Path.GetDirectoryName(
+            ScreenshotTarget.ResolveInTmp(places, ".tmp/shots/shot.png", overwrite: true, ScratchTools.ToolName).FullPath
+        )!;
+        string captureFolder = ScreenshotTarget.CaptureFolder(project);
+        Directory.CreateDirectory(captureFolder);
+        string capture = Path.Combine(captureFolder, "capture.png");
+        File.WriteAllBytes(capture, [1, 2, 3]);
+        string inside = Directory.CreateDirectory(Path.Combine(project, "docs")).FullName;
+        Directory.CreateDirectory(Path.GetDirectoryName(folder)!);
+        Links.MakeJunction(folder, inside);
+        string destination = ScratchRun.KeptShotPath(folder, "Fight", 0, "open");
+
+        McpException refused = Assert.Throws<McpException>(() => ScratchRun.SaveKept(capture, destination, places));
+
+        Assert.Equal("run_scratches writes its shots only into the checkout's or the main checkout's .tmp folder", refused.Message);
+        Assert.Empty(Directory.EnumerateFileSystemEntries(inside));
     }
 
     [Fact]
@@ -222,6 +291,14 @@ public sealed class ScratchShotTests
         Assert.Null(error);
         Assert.Equal([2], steps!);
         Assert.Equal(((int[]?)null, (string?)null), ScratchRun.CaptureSteps(capture, "B", names));
+    }
+
+    private static string CreateCheckout(TempDirectory temp)
+    {
+        string project = temp.Combine("game");
+        Directory.CreateDirectory(project);
+        Git.Run(project, "init", "--quiet", "--initial-branch=main");
+        return project;
     }
 
     private static ScratchScenePlan[] Scenes(params string[] resPaths) => [.. resPaths.Select(Scene)];
