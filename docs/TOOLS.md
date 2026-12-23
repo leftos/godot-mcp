@@ -194,6 +194,8 @@ For an agent driving a Godot project through this server: which tool fits a job,
 
   A `.xscn` is always saved whole through its addon's saver, which keeps its comments and keys: no text splice, no layout warning, in either direction. `save_scene` between `.xscn` files keeps the source's comments and keys (the source is copied to the target first; a failed save restores or removes the target), and an unreadable source or existing target answers that read error and leaves the target alone.
 
+  With godot-xaml 0.6.0 or later a save adds no `x:Uids` table and no `x:UniqueId` to a file that had none (an older addon adds both to every node). The first save of a file laid out by hand still puts it in the addon's own layout and adds the root's `x:Godot` line. Run `godot-xaml format` on such files once and commit that, and each later edit's diff is the edit alone.
+
   A save from `.xscn` to `.tscn` writes Godot's plain form, with no comments carried. A `.xscn` holds no uid inside: it is in a `.uid` file beside it, and `uidFilesWritten` lists one a save created.
 
   A scene or resource of a format no loader reads fails to load with `no loader reads .xscn files in this project: build the C# project first, then run godot --headless --path <project> --import once so Godot registers the addon's loader classes. A project without the addon cannot read this format.`, on `get_scene_file_tree`, every edit tool, `validate` and a failed save.
