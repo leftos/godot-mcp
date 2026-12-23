@@ -316,6 +316,8 @@ For an agent driving a Godot project through this server: which tool fits a job,
 
   The editor runs single-window (`--single-window`), so its dialogs and popups are embedded in its window and aimed clicks (`{element}`, `{text}`, an `item` on a dock's Tree) work as in a game, and a dialog's own buttons are `{text}` targets (the disk-changed dialog's "Reload from disk"); a game it starts with F5 or F6 runs in its own window, not the editor's Game tab.
 
+  To switch the main screen on 4.7, click `{text: "Script"}` (or `2D`, `3D`), a button in the title bar. On 4.8 the screens are tabs: take the `path` that `get_ui_elements {filter: "EditorMainScreen"}` lists, click `{element: <path>, item: {text: "Script"}}`, and read `current_tab` with `inspect_node` (0 is 2D, 1 is 3D, 2 is Script); a `{text}` target finds no tab. Look the path up on each open, since the editor makes up its node numbers. The editor opens on the screen the last clean stop left.
+
   `get_scene_tree` without `node` refuses (the editor has no current scene): pass `node`. `preview_scene` and `frame_control` are refused (`preview_scene does not run in an editor session.`, `frame_control does not pause or step an editor session.`).
 
   A quiet editor never gets focus, and Godot looks for files changed on disk only when it does (`EditorNode::_notification`, `NOTIFICATION_APPLICATION_FOCUS_IN`), so the disk-changed dialog never comes up by itself. After changing a file the editor has open, send the notification yourself: `run_script` whose `execute` calls `scene_tree.root.propagate_notification(Node.NOTIFICATION_APPLICATION_FOCUS_IN)`, then `wait_for {text: "Reload from disk"}`.

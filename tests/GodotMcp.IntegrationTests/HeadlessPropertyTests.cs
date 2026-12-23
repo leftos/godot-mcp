@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using GodotMcp.IntegrationTests.Fixtures;
 using GodotMcp.Server.Tools;
 using GodotMcp.TestSupport;
@@ -1527,11 +1528,10 @@ public sealed class HeadlessPropertyTests : IAsyncDisposable
             _tools.SetNodePropertiesAsync(probe.Directory, "level.tscn", updates, cancellation)
         );
 
-        Assert.Equal(
+        string expected =
             "set_node_properties failed: Property 'hframes' on 'Pic' did not take the value: it read 1 after the set.\nGodot logged:\n"
-                + "Amount of hframes cannot be smaller than 1. (scene/2d/sprite_2d.cpp:347)",
-            refused.Message
-        );
+            + "Amount of hframes cannot be smaller than 1. (scene/2d/sprite_2d.cpp:";
+        Assert.Matches(new Regex("^" + Regex.Escape(expected) + @"\d+\)$"), refused.Message);
         Assert.Equal(LevelScene, Read(probe.Directory, "level.tscn"));
     }
 

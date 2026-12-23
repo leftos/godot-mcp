@@ -138,15 +138,72 @@ public sealed class EditorTests : IClassFixture<OpenedProbeProject>, IAsyncDispo
     }
 
     [Fact(Timeout = TestTimeouts.OwnLaunchMs)]
+    public async Task AMainScreenSwitchReachesTheScriptScreen()
+    {
+        CancellationToken token = TestContext.Current.CancellationToken;
+        await RunEditorAsync(token);
+        JsonNode found = JsonNode.Parse(await _runtime.GetUiElementsAsync(filter: "EditorMainScreen", session: Session, cancellationToken: token))!;
+        JsonNode screen = Assert.Single(found["elements"]!.AsArray())!;
+
+        // 4.8: the main screen is a TabContainer and Script a tab of it; 4.7: Script is a Button in the title bar.
+        if (screen["items"] is JsonArray)
+        {
+            string path = screen["path"]!.GetValue<string>();
+            JsonNode script = await ClickMainScreenItemAsync(path, "Script", token);
+            AssertMainScreenItem(script, 2, "Script");
+            Assert.Equal(2, await CurrentTabAsync(path, token));
+
+            JsonNode twoD = await ClickMainScreenItemAsync(path, "2D", token);
+            AssertMainScreenItem(twoD, 0, "2D");
+            Assert.Equal(0, await CurrentTabAsync(path, token));
+        }
+        else
+        {
+            JsonNode script = await ClickMainScreenButtonAsync("Script", token);
+            Assert.EndsWith("/EditorMainScreenButtons/Script", script["pressedOn"]?["path"]?.GetValue<string>());
+
+            JsonNode twoD = await ClickMainScreenButtonAsync("2D", token);
+            Assert.EndsWith("/EditorMainScreenButtons/2D", twoD["pressedOn"]?["path"]?.GetValue<string>());
+        }
+    }
+
+    [Fact(Timeout = TestTimeouts.OwnLaunchMs)]
     public async Task ATextClickOnAnEditorButtonPressesIt()
     {
         CancellationToken token = TestContext.Current.CancellationToken;
         await RunEditorAsync(token);
 
-        JsonNode clicked = JsonNode.Parse(await _runtime.ClickAsync(new InputTarget(Text: "Script"), session: Session, cancellationToken: token))!;
+        JsonNode clicked = JsonNode.Parse(await _runtime.ClickAsync(new InputTarget(Text: "View"), session: Session, cancellationToken: token))!;
 
-        Assert.EndsWith("/EditorMainScreenButtons/Script", clicked["pressedOn"]?["path"]?.GetValue<string>());
+        Assert.Equal("MenuButton", clicked["pressedOn"]?["class"]?.GetValue<string>());
+        Assert.Contains("@EditorMainScreen@", clicked["pressedOn"]?["path"]?.GetValue<string>(), StringComparison.Ordinal);
         Assert.Contains(clicked["fired"]!.AsArray(), signal => signal?["signal"]?.GetValue<string>() == "pressed");
+    }
+
+    private async Task<JsonNode> ClickMainScreenItemAsync(string screenPath, string text, CancellationToken token) =>
+        JsonNode.Parse(
+            await _runtime.ClickAsync(
+                new InputTarget(Element: screenPath, Item: new InputItem(Text: text)),
+                session: Session,
+                cancellationToken: token
+            )
+        )!;
+
+    private async Task<JsonNode> ClickMainScreenButtonAsync(string text, CancellationToken token) =>
+        JsonNode.Parse(await _runtime.ClickAsync(new InputTarget(Text: text), session: Session, cancellationToken: token))!;
+
+    private async Task<int> CurrentTabAsync(string screenPath, CancellationToken token)
+    {
+        JsonNode inspected = JsonNode.Parse(
+            await _runtime.InspectNodeAsync(screenPath, ["current_tab"], session: Session, cancellationToken: token)
+        )!;
+        return inspected["properties"]!["current_tab"]!.GetValue<int>();
+    }
+
+    private static void AssertMainScreenItem(JsonNode clicked, int index, string text)
+    {
+        Assert.Equal(index, clicked["aimedAt"]!["item"]!["index"]!.GetValue<int>());
+        Assert.Equal(text, clicked["aimedAt"]!["item"]!["text"]!.GetValue<string>());
     }
 
     private async Task<string> FileSystemTreePathAsync(CancellationToken token)

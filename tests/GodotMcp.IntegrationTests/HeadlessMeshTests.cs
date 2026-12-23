@@ -231,7 +231,12 @@ public sealed class HeadlessMeshTests : IAsyncDisposable
         Assert.Contains(library, line => line.StartsWith("[sub_resource type=\"BoxShape3D\"", StringComparison.Ordinal));
         Assert.Contains(library, line => line.StartsWith("item/0/navigation_mesh = SubResource(\"", StringComparison.Ordinal));
         Assert.Contains("item/0/navigation_mesh_transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 6, 0, 3)", library);
-        Assert.Contains("item/1/shapes = []", library);
+        // 4.7 writes the empty list; 4.8 leaves out a property that holds its default. Either way Ball has no shapes.
+        Assert.Contains("item/1/name = \"Ball\"", library);
+        Assert.All(
+            library.Where(line => line.StartsWith("item/1/shapes", StringComparison.Ordinal)),
+            line => Assert.Equal("item/1/shapes = []", line)
+        );
     }
 
     [Fact(Timeout = TestTimeouts.OwnLaunchMs)]
