@@ -517,7 +517,11 @@ public sealed class ToolBench
 
     /// <summary>A marked tool that renames itself and says it changes nothing.</summary>
     [GodotMcpTool("Reads a party member's hit points.", Name = "get_hp", ReadOnly = true)]
-    public int GotHp(bool enemy, int index) => index;
+    public int GotHp(bool enemy, int index)
+    {
+        _ = enemy;
+        return index;
+    }
 
     /// <summary>A marked tool with a <c>When</c> and a parameter description.</summary>
     [GodotMcpTool("Jumps the party into the first uncleared room of a kind.", When = "from the map")]

@@ -528,10 +528,9 @@ internal sealed partial class HeadlessTools
     private static JsonObject AddBuildAndErrors(JsonObject result, HeadlessResult run)
     {
         JsonArray engineErrors = run.EngineErrors;
-        int symptomsDropped = 0;
         if (run.Prep.Build == "failed")
         {
-            (engineErrors, symptomsDropped) = WithoutAssemblySymptoms(engineErrors);
+            (engineErrors, int symptomsDropped) = WithoutAssemblySymptoms(engineErrors);
             result["csharp"] = ShapeCsharp(run.Prep.Build, run.BuildErrors, null, symptomsDropped);
         }
 

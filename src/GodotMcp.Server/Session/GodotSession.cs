@@ -1035,7 +1035,7 @@ internal sealed partial class GodotSession(SessionSpec spec, SessionRegistry reg
             return;
         }
 
-        string root = ScratchUserData.RootFor(ProjectDir, Name);
+        string root = ScratchUserData.RootFor(Name);
         _userDataRoot = root;
         try
         {

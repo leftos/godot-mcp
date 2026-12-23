@@ -26,7 +26,7 @@ public sealed class CallLaneTextTests
     [Fact]
     public void AThenCallIsNamedThenCall()
     {
-        JsonObject parameters = new() { ["then"] = new JsonObject { ["call"] = Method("/root/A", "f", new JsonArray()) } };
+        JsonObject parameters = new() { ["then"] = new JsonObject { ["call"] = Method("/root/A", "f", []) } };
 
         Assert.Equal("wait_for with then.call /root/A.f()", RuntimeTools.CallHolderOf("wait_for", parameters));
     }
@@ -34,7 +34,7 @@ public sealed class CallLaneTextTests
     [Fact]
     public void AStartCallIsNamedStartCall()
     {
-        JsonObject parameters = new() { ["start"] = new JsonObject { ["call"] = Method("/root/A", "f", new JsonArray()) } };
+        JsonObject parameters = new() { ["start"] = new JsonObject { ["call"] = Method("/root/A", "f", []) } };
 
         Assert.Equal("capture_frames with start.call /root/A.f()", RuntimeTools.CallHolderOf("capture_frames", parameters));
     }
@@ -42,10 +42,7 @@ public sealed class CallLaneTextTests
     [Fact]
     public void AStartThenCallIsNamedStartThenCall()
     {
-        JsonObject parameters = new()
-        {
-            ["start"] = new JsonObject { ["then"] = new JsonObject { ["call"] = Method("/root/A", "f", new JsonArray()) } },
-        };
+        JsonObject parameters = new() { ["start"] = new JsonObject { ["then"] = new JsonObject { ["call"] = Method("/root/A", "f", []) } } };
 
         Assert.Equal("wait_for with start.then.call /root/A.f()", RuntimeTools.CallHolderOf("wait_for", parameters));
     }
@@ -65,7 +62,7 @@ public sealed class CallLaneTextTests
     public void ALongDescriptionIsCutToItsFirstHundredNineteenCharactersAndAnEllipsis()
     {
         // "/root/A." and "()" around a 190-letter method make the description exactly 200 characters.
-        string described = RuntimeTools.DescribeCall(Method("/root/A", new string('m', 190), new JsonArray()));
+        string described = RuntimeTools.DescribeCall(Method("/root/A", new string('m', 190), []));
 
         Assert.Equal(120, described.Length);
         Assert.EndsWith("…", described, StringComparison.Ordinal);

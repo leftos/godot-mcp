@@ -49,7 +49,7 @@ public sealed class ScratchUserDataRunTests : IAsyncDisposable
             "InputProbe",
             probeName
         );
-        string root = ScratchUserData.RootFor(ProjectPaths.Normalise(_probe.Directory), "InputProbe");
+        string root = ScratchUserData.RootFor("InputProbe");
         string scratchRoot = Path.Combine(Path.GetTempPath(), "godot-mcp").Replace('\\', '/');
 
         string launched = await _project.RunProjectAsync(

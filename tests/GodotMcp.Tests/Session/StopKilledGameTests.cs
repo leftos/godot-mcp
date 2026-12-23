@@ -499,7 +499,7 @@ public sealed class StopKilledGameTests : IAsyncDisposable
         FakeRunProcess run = _launched.First();
         using FakeBridge bridge = await FakeBridge.DialAsync(_listener.Port, run.Token, project, new FakeHello(), cancellation);
         _ = await launch.WaitAsync(RegistryHarness.HangGuard, cancellation);
-        string userData = ScratchUserData.RootFor(project, "server");
+        string userData = ScratchUserData.RootFor("server");
         Assert.True(Directory.Exists(userData));
 
         StopResult stopped;

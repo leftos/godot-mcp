@@ -53,12 +53,11 @@ internal static partial class ScratchUserData
     /// change, rather than from a file in the folder, which the game can write when its <c>user://</c> is the folder itself (a
     /// <c>custom_user_dir_name</c> of "/"); a later process given the same pid gets another name. The project folder does not
     /// enter it, since a folder inside the project's <c>res://</c> makes <c>ProjectSettings.LocalizePath</c> name a
-    /// <c>user://</c> file's path <c>res://...</c>, which a scratch folder must not change (<paramref name="projectDir"/> is
-    /// kept so the callers need not change). The hash, the first 8 hex digits of the SHA-256 of the session's exact name, keeps
-    /// names Windows folds into one folder (<c>game</c> and <c>game.</c>, <c>Game</c> and <c>game</c>) apart, and keeps the
-    /// folder's name from ending in a period.
+    /// <c>user://</c> file's path <c>res://...</c>, which a scratch folder must not change. The hash, the
+    /// first 8 hex digits of the SHA-256 of the session's exact name, keeps names Windows folds into one folder (<c>game</c> and
+    /// <c>game.</c>, <c>Game</c> and <c>game</c>) apart, and keeps the folder's name from ending in a period.
     /// </summary>
-    public static string RootFor(string projectDir, string session) =>
+    public static string RootFor(string session) =>
         Path.Combine(
             ParentFolder,
             string.Create(

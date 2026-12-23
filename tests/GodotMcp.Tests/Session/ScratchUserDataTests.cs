@@ -28,28 +28,26 @@ public sealed class ScratchUserDataTests : IDisposable
     /// A scratch folder of the name <see cref="ScratchUserData.RootFor"/> gives, under this test's own stand-in for the temp
     /// folder's <c>godot-mcp</c>.
     /// </summary>
-    private string Root => _temp.Combine("temp", "godot-mcp", Path.GetFileName(ScratchUserData.RootFor(_temp.Combine("Probe"), "Probe")));
+    private string Root => _temp.Combine("temp", "godot-mcp", Path.GetFileName(ScratchUserData.RootFor("Probe")));
 
     private string GodotRoot => Root.Replace('\\', '/');
 
     [Fact]
     public void TheRootIsTheServersAndSessionsFolderUnderTheTempGodotMcpFolder()
     {
-        string project = _temp.Combine("Probe");
         OverrideOwner owner = OverrideOwner.Current;
 
-        string root = ScratchUserData.RootFor(project, "Probe");
+        string root = ScratchUserData.RootFor("Probe");
 
         Assert.Equal(Path.Combine(Path.GetTempPath(), "godot-mcp"), Path.GetDirectoryName(root));
         Assert.Matches($"^userdata-{owner.ProcessId}-{owner.StartTicks}-Probe-[0-9a-f]{{8}}$", Path.GetFileName(root));
-        Assert.Equal(root, ScratchUserData.RootFor(project, "Probe"));
+        Assert.Equal(root, ScratchUserData.RootFor("Probe"));
     }
 
     [Fact]
     public void NamesWindowsFoldsTogetherGetFoldersOfTheirOwn()
     {
-        string project = _temp.Combine("Probe");
-        string[] roots = [.. FoldedNames.Select(name => ScratchUserData.RootFor(project, name))];
+        string[] roots = [.. FoldedNames.Select(ScratchUserData.RootFor)];
 
         Assert.Equal(roots.Length, roots.Distinct(StringComparer.OrdinalIgnoreCase).Count());
         Assert.All(roots, root => Assert.False(root.EndsWith('.')));

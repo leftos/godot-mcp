@@ -1,8 +1,9 @@
-"""Tests for tools/linelength.py: the 150-character limit, line endings, and which files are reported."""
+"""Tests for tools/linelength.py: the 150-character limit, line endings, which files are reported, and the --tree form."""
 
 from __future__ import annotations
 
 import importlib.util
+import subprocess
 import sys
 from pathlib import Path
 from types import ModuleType
@@ -61,3 +62,57 @@ def test_several_files_report_only_the_bad_one(tmp_path: Path, capsys: pytest.Ca
     assert ll.main([str(good), str(bad), str(also_good)]) == 1
     out = capsys.readouterr().out
     assert out.splitlines() == [f"{bad}:3: 160 characters (limit 150)"]
+
+
+def _git(folder: Path, *words: str) -> None:
+    subprocess.run(["git", "-C", str(folder), *words], capture_output=True, timeout=60, check=True)
+
+
+@pytest.fixture
+def repo(tmp_path: Path) -> Path:
+    """An empty git repo."""
+    folder = tmp_path / "repo"
+    folder.mkdir()
+    _git(folder, "init", "--quiet")
+    return folder
+
+
+def test_the_tree_form_reports_a_long_line_of_a_tracked_file(repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    (repo / "src").mkdir()
+    source = _write(repo / "src" / "Tracked.cs", ["short", "t" * 151])
+    _write(repo / "Notes.txt", ["n" * 151])
+    _git(repo, "add", ".")
+    assert ll.main(["--tree", str(repo)]) == 1
+    assert capsys.readouterr().out.splitlines() == [f"{source}:2: 151 characters (limit 150)"]
+
+
+def test_the_tree_form_reports_a_long_line_of_an_untracked_file(repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    source = _write(repo / "Untracked.cs", ["u" * 151])
+    assert ll.main(["--tree", str(repo)]) == 1
+    assert capsys.readouterr().out.splitlines() == [f"{source}:1: 151 characters (limit 150)"]
+
+
+def test_the_tree_form_passes_over_an_ignored_file(repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    _write(repo / ".gitignore", ["obj/"])
+    (repo / "obj").mkdir()
+    _write(repo / "obj" / "Ignored.cs", ["i" * 151])
+    assert ll.main(["--tree", str(repo)]) == 0
+    assert capsys.readouterr().out == ""
+
+
+def test_the_tree_form_skips_a_tracked_file_deleted_from_disk(repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    source = _write(repo / "Deleted.cs", ["d" * 151])
+    _git(repo, "add", ".")
+    source.unlink()
+    assert ll.main(["--tree", str(repo)]) == 0
+    assert capsys.readouterr().out == ""
+
+
+def test_the_tree_form_exits_2_outside_a_git_repo(tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> None:
+    # Keeps git from finding a repo above the temp folder.
+    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path.parent))
+    _write(tmp_path / "Long.cs", ["l" * 151])
+    assert ll.main(["--tree", str(tmp_path)]) == 2
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "not a git repository" in captured.err

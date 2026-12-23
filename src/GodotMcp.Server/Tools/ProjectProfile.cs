@@ -1072,7 +1072,7 @@ internal sealed partial class ProjectProfile
 
         double? exitHold = keys.TryGetValue(ExitHoldKey, out JsonElement hold) ? Seconds(hold, pace, $"\"{ExitHoldKey}\"") : null;
         ScratchPace read = ReadSecondsAndReason(keys, pace) with { NormalSpeed = normalSpeed, ExitHold = exitHold, Guard = ReadGuard(keys, pace) };
-        return keys.TryGetValue(StepsKey, out JsonElement steps) ? read with { Steps = ReadStepPaces(scene, steps, pace) } : read;
+        return keys.TryGetValue(StepsKey, out JsonElement steps) ? read with { Steps = ReadStepPaces(steps, pace) } : read;
     }
 
     /// <summary>Refuses a pace's "timeScale" other than 1, the only value it takes.</summary>
@@ -1093,7 +1093,7 @@ internal sealed partial class ProjectProfile
     /// reason and, optionally, "optional", which lets the key match no step without a warning; which step a key names is only known
     /// once the scene has started.
     /// </summary>
-    private static Dictionary<string, ScratchPace> ReadStepPaces(string scene, JsonElement value, Place pace)
+    private static Dictionary<string, ScratchPace> ReadStepPaces(JsonElement value, Place pace)
     {
         Dictionary<string, ScratchPace> steps = new(StringComparer.Ordinal);
         foreach (JsonProperty entry in Expect(value, JsonValueKind.Object, StepsKey, pace).EnumerateObject())

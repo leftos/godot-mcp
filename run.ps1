@@ -103,7 +103,11 @@ watchdog.
            (status 2 without it); a ref git cannot resolve stops with status 2 and git's message; heavy groups or rules
            naming no group stop it with status 1. It reads only the tables and git, not the test project.
   format   dotnet format style (info severity), then CSharpier, on the whole solution; ceiling 180 s each
-  format-check  dotnet csharpier check on the repo, changing nothing; ceiling 180 s
+  format-check  three checks that change nothing, every one of them run even when an earlier one fails: dotnet csharpier
+           check on the repo (ceiling 180 s), dotnet format style (info severity) on the solution with
+           --verify-no-changes (.tmp/format-check-style.log, ceiling 180 s), and the 150-character line limit on every
+           C# file git tracks or would add (.tmp/format-check-length.log, ceiling 60 s). The exit status is the first
+           non-zero one in that order. A tree that passes is one format leaves unchanged
   dotnet   the C# helper into bin/dotnet: the NativeAOT shim godot_mcp_dotnet.dll (win-x64, no pdb) and
            dotnet/godot_mcp_dotnet.gdextension at the top, loader/ (GodotMcp.Dotnet.Loader.dll and its
            runtimeconfig.json) and helper/ (GodotMcp.Dotnet.dll and GodotMcp.Dotnet.Core.dll, which the loader
@@ -551,6 +555,25 @@ function Invoke-Logged {
         [int]$StallSeconds = 0
     )
     return Invoke-Gated -Name $Name -TimeoutSeconds $TimeoutSeconds -Program 'dotnet' -Arguments $Arguments -Slot $Slot -StallSeconds $StallSeconds
+}
+
+# Runs the three C# format checks, none of which changes a file: CSharpier, the style pass at the severity the format
+# command applies it, and the line length CSharpier does not hold a comment to. Every check runs whatever the one before
+# it did. Returns the first non-zero status, or 0.
+function Invoke-FormatCheck {
+    $style = @('format', 'style', $solution, '--severity', 'info', '--verify-no-changes')
+    $length = @('run', '--quiet', 'python', 'tools/linelength.py', '--tree', $root)
+    $statuses = @(
+        Invoke-Logged -Name 'format-check' -TimeoutSeconds 180 -Arguments @('csharpier', 'check', $root) -Slot heavy
+        Invoke-Logged -Name 'format-check-style' -TimeoutSeconds 180 -Arguments $style -Slot heavy
+        Invoke-Gated -Name 'format-check-length' -TimeoutSeconds 60 -Program 'uv' -Arguments $length -Slot light
+    )
+    foreach ($status in $statuses) {
+        if ($status -ne 0) {
+            return $status
+        }
+    }
+    return 0
 }
 
 # Builds a test project in $configuration, warnings as errors, under its own gate, so the run after it has nothing to
@@ -2042,7 +2065,7 @@ try {
             exit (Invoke-Logged -Name 'format' -TimeoutSeconds 180 -Arguments @('csharpier', 'format', $root) -Slot heavy)
         }
         'format-check' {
-            exit (Invoke-Logged -Name 'format-check' -TimeoutSeconds 180 -Arguments @('csharpier', 'check', $root) -Slot heavy)
+            exit (Invoke-FormatCheck)
         }
         'dotnet' {
             exit (Invoke-DotnetPublish)

@@ -22,7 +22,7 @@ pwsh run.ps1 test [-Filter "*ClassName" [-Method Name]]  # unit tests; -Method r
 pwsh run.ps1 gdtest                       # headless GDScript tests under tests/bridge
 pwsh run.ps1 itest [-Filter "*ClassName" [-Method Name]] # real Godot, one routed gate run (.tmp/itest-gate.log); -Since origin/main runs only the groups a change touches
 pwsh run.ps1 pytest                       # a change under tools/
-pwsh run.ps1 format-check                 # CSharpier and the style pass
+pwsh run.ps1 format-check                 # CSharpier, the style pass and the C# line length
 pwsh run.ps1 drive -Calls <file.json>     # drive this tree's own server build against a game
 prek run --all-files                      # the lint hooks (CSharpier, line length, gdformat, gdlint, gdcomplexity, ruff); no test, no build
 ```

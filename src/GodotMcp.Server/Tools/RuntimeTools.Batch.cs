@@ -285,7 +285,7 @@ internal sealed partial class RuntimeTools
             double endMs = DriveClock.NowMs;
             if (cancelled || outcome is null)
             {
-                return CancelledEntry(member, step, MemberSession(step, group.Run.Session), watch.Sent, startMs, endMs);
+                return CancelledEntry(member, step, new CancelledCall(MemberSession(step, group.Run.Session), watch.Sent, startMs, endMs));
             }
 
             group.Called(call);
@@ -317,16 +317,16 @@ internal sealed partial class RuntimeTools
     }
 
     /// <summary>The entry of a member the group cancelled: whether its request had reached the game, and no result or error.</summary>
-    private static JsonObject CancelledEntry(int member, BatchStep step, string? session, bool sent, double startMs, double endMs)
+    private static JsonObject CancelledEntry(int member, BatchStep step, CancelledCall call)
     {
         JsonObject entry = new() { ["index"] = member };
         entry[EntryKind(step)] = step.Tool ?? step.Assert;
-        entry["session"] = session;
+        entry["session"] = call.Session;
         entry["ok"] = false;
         entry["cancelled"] = true;
-        entry["sent"] = sent;
-        entry["startMs"] = startMs;
-        entry["endMs"] = endMs;
+        entry["sent"] = call.Sent;
+        entry["startMs"] = call.StartMs;
+        entry["endMs"] = call.EndMs;
         return entry;
     }
 
@@ -1344,6 +1344,12 @@ internal sealed partial class RuntimeTools
 
         public static FiredCheck Failed(string reason) => new(null, reason);
     }
+
+    /// <summary>
+    /// A cancelled member's call: the session it addressed, whether its request had reached the game, and when it started and
+    /// ended.
+    /// </summary>
+    private sealed record CancelledCall(string? Session, bool Sent, double StartMs, double EndMs);
 
     /// <summary>A step's outcome: its result when it passed, the reason when it failed.</summary>
     private sealed record StepOutcome(bool Ok, JsonNode? Result, string? Error)

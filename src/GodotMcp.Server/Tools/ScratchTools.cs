@@ -487,7 +487,7 @@ internal sealed class ScratchTools(SessionRegistry sessions, CSharpBridge csharp
         string prefix = SessionPrefix(options.Session, projectDir);
         List<string> userArgs = UserArgs(profile, scratch, options);
         List<string> engineArgs = EngineArgs(profile, scratch, options);
-        List<string> resPaths = ResolveScenes(profile, scratch, scenes);
+        List<string> resPaths = ResolveScenes(profile, scenes);
         ScratchCapture? capture = PlanCapture(options, resPaths, projectDir);
         Dictionary<string, SceneCeilings> ceilings = CeilingChoices(options.Ceilings, resPaths);
         CheckMemoryCeilings(options.MemoryCeilings, resPaths);
@@ -1289,7 +1289,7 @@ internal sealed class ScratchTools(SessionRegistry sessions, CSharpBridge csharp
     /// <summary>The scenes as res:// paths: those given, each checked, or every scene file (.tscn, .scn, .xscn) directly in
     /// scratch.folder by ordinal name.</summary>
     /// <exception cref="McpException">No scenes and no folder, an empty list, a name not in the folder, or a path that is not a scene.</exception>
-    private static List<string> ResolveScenes(ProjectProfile profile, ScratchProfile scratch, IReadOnlyList<string>? scenes)
+    private static List<string> ResolveScenes(ProjectProfile profile, IReadOnlyList<string>? scenes)
     {
         if (scenes is { Count: 0 })
         {
