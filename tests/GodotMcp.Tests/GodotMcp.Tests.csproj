@@ -52,4 +52,9 @@
     <Compile Include="..\..\src\GodotMcp.Launcher\ServerPointer.cs" Link="Launcher\ServerPointer.cs" />
     <Compile Include="..\..\src\GodotMcp.Launcher\ServerProcess.cs" Link="Launcher\ServerProcess.cs" />
   </ItemGroup>
+
+  <!-- The loader targets the game's runtime, so only its pure version rule is needed here. -->
+  <ItemGroup>
+    <Compile Include="..\..\src\GodotMcp.Dotnet.Loader\SupportedGodotSharp.cs" Link="Dotnet\SupportedGodotSharp.cs" />
+  </ItemGroup>
 </Project>

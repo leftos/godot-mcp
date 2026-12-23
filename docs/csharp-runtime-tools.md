@@ -58,7 +58,7 @@ Generic methods take `options.typeArgs`. Results: a `GodotObject` as `{"$node": 
 - It runs arbitrary game code and reads private state; a getter with side effects runs when read.
 - Every helper entry catches everything: an exception reaching the shim would take the game down.
 - Calls run on the main thread only.
-- The helper is built against one Godot minor's `GodotSharp`; a new engine version needs a rebuild.
+- The helper is built against the oldest supported Godot minor's `GodotSharp` and runs on each minor the loader's `SupportedGodotSharp` accepts.
 - Exported release builds (a different host path, `gd_mono.cpp` L465-490) are out of scope.
 
 **Tests.**
@@ -112,7 +112,7 @@ Reversed for `internal` members (user, 2026-09-27, #20; built 2026-09-27): a sni
 
 The framework's own internals stay out (user, 2026-09-27): the accessibility flag is compilation-wide and the framework is not trusted at run time, so after a clean compile `SnippetCompiler` walks the snippet's own syntax and refuses, as `CS0122`, every symbol it names from a framework assembly that is below public (its containing types included), rather than letting it throw `MethodAccessException` in the game. Orchestrator defaults (2026-09-26), each open to a reversal:
 - Projects under `src/`: `GodotMcp.Dotnet.Shim` (net10.0, NativeAOT), `GodotMcp.Dotnet.Loader`, `GodotMcp.Dotnet.Core` (Godot-free marshalling, unit-tested) and `GodotMcp.Dotnet` (the helper), the last three net8.0 like CsProbe and `GodotSharp` 4.7.2; `Directory.Build.props` applies to all of them, and a catch-everything entry point suppresses CA1031 with its reason.
-- The helper compiles against the NuGet `GodotSharp` 4.7.2 (`PrivateAssets=all`, `ExcludeAssets=runtime`); the loader refuses a `GodotSharp` of another major.minor.
+- The helper compiles against the NuGet `GodotSharp` 4.7.2 (`PrivateAssets=all`, `ExcludeAssets=runtime`); the loader refuses a `GodotSharp` of a minor `SupportedGodotSharp` does not name.
 - The helper is reached through a `Callable` stored as SceneTree meta `godot_mcp_dotnet` (proved by the spike), not a node; its reply is a JSON string the server parses, since GDScript's parser reads every number as a float.
 - A game holds the shim and helper dlls locked until it exits, so the server loads them from a copy under `%LOCALAPPDATA%\godot-mcp-cache\dotnet\<content hash>\`, pruning stale copies at start.
 - Handles live in the helper, 256 at most, least recently used evicted; ids carry an epoch (`h<epoch>.<n>`), so a handle from before a restart fails as "dropped when the game restarted".

@@ -11,8 +11,6 @@ namespace GodotMcp.Dotnet.Loader;
 /// </summary>
 public static class Entry
 {
-    private const int SupportedMajor = 4;
-    private const int SupportedMinor = 7;
     private const string HelperType = "GodotMcp.Dotnet.Helper";
     private const string HelperInstall = "Install";
 
@@ -58,9 +56,9 @@ public static class Entry
         }
 
         Version? version = godot.godotSharp.GetName().Version;
-        if (version is null || version.Major != SupportedMajor || version.Minor != SupportedMinor)
+        if (SupportedGodotSharp.Refusal(version) is { } refusal)
         {
-            return $"GodotSharp {version} is loaded; this helper is built for {SupportedMajor}.{SupportedMinor}";
+            return refusal;
         }
 
         string helperFolder = Path.GetDirectoryName(helperPath) ?? "";

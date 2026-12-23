@@ -10,6 +10,7 @@ What changed in each version of the godot-mcp server, newest first. The version 
 
 ### Fixed
 
+- The C# tools (`cs_call`, `cs_get`, `cs_set`, `cs_members`, `run_csharp` and C# state reads) work in Godot 4.8 projects.
 - On Godot 4.8, headless edits of a `TabContainer`'s pages save the right current page, and editor sessions no longer report a known harmless error.
 - A real-time clip keeps its true length and timing when the video encoder is slow or stalls.
 - A second `stop_project` no longer reports a killed game's folder free when Windows' process list misses the game or cannot be read.
@@ -17,7 +18,7 @@ What changed in each version of the godot-mcp server, newest first. The version 
 ### For agents
 
 - `run_scratches`: `options.capture` takes `folder` (`.tmp/<name>`, one per run); each shot is `<folder>/<scene>/<index>-<step>.png`. The command line has no flag for it.
-- `watch` takes Godot 4.8's `video/streaming_texture_mem_used` monitor. 4.8 is not fully supported yet: C# tools still refuse it.
+- `watch` takes Godot 4.8's `video/streaming_texture_mem_used` monitor.
 - Real-time clips: `clip.seconds` and frame times come from the capture helper's clock, and a clip stalled over its stop ends at the stop.
 - `stop_project`: such a game stays in `gameStillRunning` or the could-not-be-opened warning until its handle shows it gone.
 
