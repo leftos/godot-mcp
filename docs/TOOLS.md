@@ -503,9 +503,17 @@ The launch goes ahead unchecked when the project file is not readable XML or can
 
   The grace watches the game itself: a game that quits in time is not killed even when it left processes running, which `leftRunning` lists (`["PING.EXE (pid 1234)"]`). Once the game is gone the wrapper gets 1 s of load-adjusted time (5 s of wall time at the backstop) to follow, so on a busy machine `exitCode` is still the wrapper's own; one still running then is ended, and `exitCode` is -1.
 
-  The server never kills the processes the game left: ending the wrapper ends them (its job closes), and the stop waits for them on the same kill wait (only a process that started between the game's start and its listing, so a pid reused since is never touched).
+  On Godot 4.8 a program the game starts, any but Godot itself, leaves the console wrapper's job, so the wrapper exits with the game and the program lives on, and `exitCode` is the wrapper's own. The stop looks for the processes the game left whether or not the wrapper has gone.
 
-  A leftover still running after that wait adds to `warning`: `The game left <name> (pid <pid>) running, and it was still running after <spent>; its project folder stays in use until it is gone.` (several: `The game left <name> (pid <pid>), <name> (pid <pid>) running, and they were still running after <spent>; its project folder stays in use until they are gone.`).
+  A run's leftovers are ended. A wrapper still running is killed first, which ends what is in its job; then each leftover still running is killed with what it started, and all are waited for on the same kill wait. Only a process that started between the game's start and its listing is touched, through a handle that checked its start time, so a pid reused since is safe.
+
+  With the wrapper already gone, the leftovers first get 1 s of load-adjusted time (5 s of wall time at the backstop) to go by themselves; one that does is neither killed nor listed, and with no process listed nothing is waited for. `warning` speaks of leftovers only when they outlast the kill wait or cannot be opened.
+
+  An editor session's leftovers, which can be your own programs, are never killed by the server: those still in the wrapper's job end with the wrapper (on 4.7, all of them), and the others are waited for and listed. The server's exit does not wait for them.
+
+  A run that had already quit or crashed has its leftovers ended by a stop naming it, by `restart_project` and by the server's exit, so `leftRunning` can come with `alreadyExited: true`. A `GODOT_PATH` that is no console wrapper follows the same rules on 4.7 and 4.8.
+
+  A leftover still running after the kill wait adds to `warning`: `The game left <name> (pid <pid>) running, and it was still running after <spent>; its project folder stays in use until it is gone.` (several: `The game left <name> (pid <pid>), <name> (pid <pid>) running, and they were still running after <spent>; its project folder stays in use until they are gone.`).
 
   A leftover the stop could not open to wait for (Windows refused the open) adds, after that sentence, `The game left <name> (pid <pid>) running, which the stop could not open to wait for; it may keep its project folder in use.` (several: `The game left <a>, <b> running, which the stop could not open to wait for; they may keep its project folder in use.`); `leftRunning` still lists it, and a later stop on the folder tries again: it waits for it when Windows now lets it, else names it the same way.
 
@@ -523,7 +531,11 @@ The launch goes ahead unchecked when the project file is not readable XML or can
 
   Calling `stop_project` again on that folder (with `projectPath`, or naming the stopped session) waits once more for what the stop left running, all on one 5 s load-adjusted kill wait. Each killed game still running (its pid with the same start time, so a pid since reused by another process counts as gone) is killed again, through the handle that read its start time; one the process list does not give, though that handle shows it still runs, is only waited for. A pid the server is refused opening counts as gone when another program's image holds it; otherwise it is named in the could-not-be-opened warning.
 
-  Each process the quit game left that the first stop opened and that was still running after its wait (`leftRunning`, the "... was still running after ..." warning) is waited for, never killed: it is remembered by pid, start time and image name from the moment the first stop opens it, so a `stop_project` on the folder that runs once the game's console wrapper is gone, while the first stop is still waiting for it, waits for it too and returns the folder result rather than refusing; it is reopened only with the same start time.
+  Each process the quit game left that the first stop opened and that was still running after its wait (`leftRunning`, the "... was still running after ..." warning) is waited for, and a second stop never kills it.
+
+  It is remembered by pid, start time and image name from the moment the first stop opens it, so a `stop_project` on the folder that runs once the game's console wrapper is gone, while the first stop is still waiting for it, waits for it too and returns the folder result rather than refusing; it is reopened only with the same start time.
+
+  What a run that quit or crashed by itself left is remembered when it exits, so a `stop_project` on the folder alone, which finds no live session there, waits for it and names it in `gameStillRunning` and `warning` if it outlasts the wait, killing nothing.
 
   A killed game the run could not open at its hello (or whose start time could not be read) is remembered with a start window, from the console wrapper's start to the moment the game was taken in after the hello's handshake (UTC). At the second stop a process with that pid started inside the window is killed and waited for; one started outside it, or no process with the pid, counts as gone; one whose handle or start time cannot be read is reported, never killed or waited for.
 
@@ -541,7 +553,9 @@ The launch goes ahead unchecked when the project file is not readable XML or can
 
   A game that quit gives `quitMs`, the wall milliseconds from the quit request until its process was gone: one near the grace is a quit about to become a kill.
 - **Use:** at the end of every `run_project` or `run_editor` session, and to quit a game `attach_project` joined. An attached game is stopped the same way through its own process (from the bridge's hello): `exitCode` is null, `gameExitCode` is the game's, `leftRunning` never appears, and the session is gone afterwards, not listed as stopped. A bridge that sent no process id is only asked to quit, and `warning` says it may still be running.
-- **Edges:** `alreadyExited` is true when the run had ended before the stop: the game quit, crashed or was killed from outside (a debugger's stop); the exit code, not the flag, tells a kill from a quit, and a debugger picks that code. A game that does not answer a ping in 2 s of load-adjusted time is killed at once. A game a debugger is attached to is stopped all the same, and `warning` says its debug session ended with it.
+- **Edges:** `alreadyExited` is true when the run had ended before the stop: the game quit, crashed or was killed from outside (a debugger's stop); the exit code, not the flag, tells a kill from a quit, and a debugger picks that code. On Godot 4.8 it is true for a game that crashed or quit leaving a program it started, where 4.7 says false, because the console wrapper has gone.
+
+  A game that does not answer a ping in 2 s of load-adjusted time is killed at once. A game a debugger is attached to is stopped all the same, and `warning` says its debug session ended with it.
   For a recording run, `recording` holds `{mode: "movie", path}` (no marks: the full movie) or `{mode: "movie", clips}` (one H.264 `.mp4` a mark pair; the full movie deleted), plus `error` when a cut failed. A clip whose encode failed (an ffmpeg without libx264, or the encode timing out) is a stream-copied `.avi` of the same frames instead, idle kept, and `error` says which; the other clips are still `.mp4`.
   A clip whose start mark named a `path` is at that path in `clips`, or stays under `recordings/` with a `recording.warning` when its delivery failed (`record_mark`, clip destination).
 
@@ -573,7 +587,7 @@ The launch goes ahead unchecked when the project file is not readable XML or can
 
   The old game is stopped as `stop_project` stops it, with its `warning` when a debugger was attached to it, the killed game or wrapper or a leftover child of a game that quit was still running after the kill wait, or a killed game had no handle to wait on, joined in `stop_project`'s order (debugger, kill wait or leftover children, no handle, window size).
 
-  `previousAlreadyExited` and `previousGameExitCode` (left out when unknown) say how it had ended, as `stop_project`'s `alreadyExited` and `gameExitCode` do, and `previousKillReason`, `previousLeftRunning` and `previousQuitMs` (each left out when empty) say how it was stopped, as its `killReason`, `leftRunning` and `quitMs` do.
+  `previousAlreadyExited` and `previousGameExitCode` (left out when unknown) say how it had ended, as `stop_project`'s `alreadyExited` and `gameExitCode` do, and `previousKillReason`, `previousLeftRunning` and `previousQuitMs` (each left out when empty) say how it was stopped, as its `killReason`, `leftRunning` and `quitMs` do. `previousLeftRunning` can come with `previousAlreadyExited: true`, for the leftovers of a game that had gone before the restart.
   A recording run records the new game to a new file and returns the old one's outcome as `previousRecording`.
   A real-time recording of the old game is ended before it is stopped and its clip returned as `previousRecording` in `stop_project`'s real-time shape (a failed finish is its `error`, as there, and does not fail the restart); the new game does not record until `record_mark` `start`.
   `window {width, height}` is the relaunched game's window, as `run_project` reports it, and a window that differs from `--resolution` adds `run_project`'s size text to `warning`, after the debugger's.

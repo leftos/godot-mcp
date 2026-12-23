@@ -594,7 +594,13 @@ public sealed class KillAndWaitTests
         try
         {
             using ExitHold hold = await ExitHold.AttachAsync(killed, RegistryHarness.HangGuard);
-            Task<KilledGamesWait> wait = RunKill.KillAndWaitWithAsync(killed, [unstarted], clock, NullLogger.Instance, Project);
+            Task<KilledGamesWait> wait = RunKill.KillAndWaitWithAsync(
+                killed,
+                new Leftovers([unstarted], Kill: false),
+                clock,
+                NullLogger.Instance,
+                Project
+            );
 
             Assert.False(wait.IsCompleted, "the wait ended before the killed game's handle was done");
             await hold.Killed.WaitAsync(RegistryHarness.HangGuard, cancellation);
@@ -606,6 +612,40 @@ public sealed class KillAndWaitTests
         {
             unstarted.Dispose();
             RegistryHarness.EndStandInGame(killed);
+        }
+    }
+
+    // The leftovers of a quit game are ended beside the wrapper only when the caller asks for it, and waited for either way.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task KillAndWaitWithEndsItsLeftoversOnlyWhenAsked(bool kill)
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "The stand-ins are cmd.exe running ping -n, Windows' syntax.");
+        CancellationToken cancellation = TestContext.Current.CancellationToken;
+        FakeTimeProvider time = new();
+        using LoadClock clock = new(time, new NoLoadSource());
+        Process killed = RegistryHarness.StartStandInGame();
+        Process leftover = RegistryHarness.StartStandInGame();
+        try
+        {
+            Task<KilledGamesWait> wait = RunKill.KillAndWaitWithAsync(killed, new Leftovers([leftover], kill), clock, NullLogger.Instance, Project);
+            Assert.True(await ProcessExit.WaitUntilGoneAsync(killed, RegistryHarness.HangGuard), "the killed process was not gone");
+            if (!kill)
+            {
+                // Only a leftover left running needs the clock to run the wait out; the end of a killed one ends it, the clock standing still.
+                await RegistryHarness.AdvanceUntilDoneAsync(time, wait, cancellation);
+            }
+
+            KilledGamesWait waited = await wait.WaitAsync(RegistryHarness.HangGuard, cancellation);
+
+            Assert.Equal(kill, leftover.WaitForExit(0));
+            Assert.Equal(kill ? [] : [leftover.Id], waited.StillRunning);
+        }
+        finally
+        {
+            RegistryHarness.EndStandInGame(killed);
+            RegistryHarness.EndStandInGame(leftover);
         }
     }
 

@@ -247,27 +247,37 @@ internal static class RunKill
     }
 
     /// <summary>
-    /// Kills <paramref name="killed"/> with its tree, as <see cref="KillAndWaitAsync"/> kills a console wrapper, then waits for it
-    /// and for each of <paramref name="awaited"/>, which are not killed, together on one deadline of <see cref="Budget"/> started
-    /// on <paramref name="clock"/> after the kill. The awaited processes are waited for through registered waits on their handles,
-    /// which the caller keeps open through the wait; a killed process disposed under the wait counts as gone.
+    /// Kills <paramref name="killed"/> with its tree, as <see cref="KillAndWaitAsync"/> kills a console wrapper, then, when
+    /// <see cref="Leftovers.Kill"/> is set, each of <paramref name="leftovers"/> still running with its tree; then waits for all of
+    /// them, killed or not, together on one deadline of <see cref="Budget"/> started on <paramref name="clock"/> after the kills.
+    /// The wrapper goes first, so its exit code stays the one its own kill leaves. The leftovers are waited for through registered
+    /// waits on their handles, which the caller keeps open through the wait; a <paramref name="killed"/> already gone is not killed,
+    /// and one disposed under the wait counts as gone.
     /// </summary>
     /// <returns>
-    /// The pids of <paramref name="awaited"/> still running as the deadline ends, and the time the wait took as a warning words it
+    /// The pids of <paramref name="leftovers"/> still running as the deadline ends, and the time the wait took as a warning words it
     /// (<see cref="KilledGamesWait.After"/>); no warning, since the caller words its own.
     /// </returns>
     public static async Task<KilledGamesWait> KillAndWaitWithAsync(
         Process killed,
-        IReadOnlyList<Process> awaited,
+        Leftovers leftovers,
         LoadClock clock,
         ILogger logger,
         string projectDir
     )
     {
         Kill(killed, logger, projectDir);
+        if (leftovers.Kill)
+        {
+            foreach (Process leftover in leftovers.Processes)
+            {
+                Kill(leftover, logger, projectDir);
+            }
+        }
+
         using LoadDeadline deadline = clock.Start(Budget);
         Task<bool> killedGone = GoneAsync(killed, deadline);
-        Task<IReadOnlyList<int>> awaitedWait = WaitForAwaitedAsync(awaited, deadline);
+        Task<IReadOnlyList<int>> awaitedWait = WaitForAwaitedAsync(leftovers.Processes, deadline);
         // Both are awaited to their end, a fault of either included, so no registered wait outlives this method or its handles.
         await Task.WhenAll(killedGone, awaitedWait);
         IReadOnlyList<int> stillRunning = await awaitedWait;
@@ -416,6 +426,12 @@ internal static class RunKill
         }
     }
 }
+
+/// <summary>
+/// The processes a quit game left, each opened and its creation time checked, for a wait beside a killed console wrapper's; and
+/// whether they are killed first (<paramref name="Kill"/>) or only waited for.
+/// </summary>
+internal sealed record Leftovers(IReadOnlyList<Process> Processes, bool Kill);
 
 /// <summary>What a wait for killed games ended with: the pids still running at its deadline, and the warning naming them.</summary>
 internal sealed record KilledGamesWait(IReadOnlyList<int> StillRunning, string? Warning)

@@ -193,8 +193,8 @@ internal sealed record RestartResult(
     public int? PreviousQuitMs { get; init; }
 
     /// <summary>
-    /// The processes the replaced game started and left running when it quit, as "name (pid N)"; they were ended with the
-    /// console wrapper. Left out when there were none.
+    /// The processes the replaced game started and left running when it quit, as "name (pid N)"; a run's were ended, an
+    /// editor's that outlived its console wrapper only waited for. Left out when there were none.
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<string>? PreviousLeftRunning { get; init; }
@@ -250,8 +250,8 @@ internal sealed record StopResult(string Session, string ProjectPath, int? ExitC
     public int? QuitMs { get; init; }
 
     /// <summary>
-    /// The processes the game started and left running when it quit, as "name (pid N)"; they were ended with the console
-    /// wrapper. Left out when there were none.
+    /// The processes the game started and left running when it quit, as "name (pid N)"; a run's were ended, an editor's that
+    /// outlived its console wrapper only waited for. Left out when there were none.
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<string>? LeftRunning { get; init; }

@@ -170,10 +170,7 @@ internal static partial class Log
     [LoggerMessage(Level = LogLevel.Warning, Message = "Ending the process session on {Project} failed; it is listed as stopped anyway.")]
     public static partial void ProcessEndFailed(ILogger logger, Exception exception, string project);
 
-    [LoggerMessage(
-        Level = LogLevel.Information,
-        Message = "The game for {Project} quit leaving {Processes} running; ending them with its console wrapper."
-    )]
+    [LoggerMessage(Level = LogLevel.Information, Message = "The game for {Project} quit leaving {Processes} running.")]
     public static partial void GameLeftProcessesRunning(ILogger logger, string project, string processes);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Reading the start time of process {Pid} failed; it is not listed as left running.")]

@@ -580,13 +580,15 @@ internal sealed partial class SessionRegistry(BridgeListener listener, ILogger<G
     /// <summary>
     /// Stops a run, editor or attached session; one already stopped when the call began has its game waited for once more, as a
     /// stop killed it and it may still be running, and so does a run or editor the stop found already exited
-    /// (<see cref="WaitForStoppedGamesAsync"/>).
+    /// (<see cref="WaitForStoppedGamesAsync"/>), unless this stop itself listed what the game left, which it has then waited for.
     /// </summary>
     private async Task<StopResult> StopSessionAsync(GodotSession target, bool discard, CancellationToken cancellationToken)
     {
         bool alreadyStopped = !target.IsLive;
         var stopped = (StopResult)await target.StopAsync(discard, cancellationToken);
-        bool reWait = alreadyStopped || (stopped.AlreadyExited && (target.Kind is SessionKind.Run or SessionKind.Editor));
+        // A stop that lists leftovers has just waited for them.
+        bool reWait =
+            stopped.LeftRunning is null && (alreadyStopped || (stopped.AlreadyExited && (target.Kind is SessionKind.Run or SessionKind.Editor)));
         if (!reWait || await WaitForStoppedGamesAsync([target], target.ProjectDir) is not { } waited)
         {
             return stopped;
@@ -600,10 +602,11 @@ internal sealed partial class SessionRegistry(BridgeListener listener, ILogger<G
     }
 
     /// <summary>
-    /// Waits once more for what a stop of <paramref name="stopped"/> left running. A game a stop killed that outlived its kill
+    /// Waits for what the games of <paramref name="stopped"/> left running, after a stop or before any. A game a stop killed that outlived its kill
     /// wait, the process it recorded with its creation time (<see cref="OpenStoppedGame"/>), or, for a game the run could not
     /// open, the process with its pid created between the launch and its hello (<see cref="OpenUnprovenGame"/>), is killed
-    /// again. A process a quit game left that outlived the stop's kill wait, by its pid and creation time
+    /// again. A process a quit game left, one that outlived a stop's kill wait or one the exit handler of a game that quit by
+    /// itself remembered (<see cref="GodotSession.LeftStillRunning"/>), by its pid and creation time
     /// (<see cref="OpenStoppedLeftover"/>), is never killed. All are waited for on one kill wait
     /// (<see cref="RunKill.KillAndWaitAllAsync"/>); a game that still cannot be opened, and a leftover that refuses the open
     /// and is not shown to have lost its pid, are reported, not waited for. The handles opened are released whatever the wait
@@ -647,7 +650,7 @@ internal sealed partial class SessionRegistry(BridgeListener listener, ILogger<G
     }
 
     /// <summary>
-    /// Adds to <paramref name="found"/> what a stop of <paramref name="session"/> left running: its killed game, opened by its
+    /// Adds to <paramref name="found"/> what is left running of <paramref name="session"/>: its killed game, opened by its
     /// creation time or else by its start window, or its pid when a process holds it that cannot be opened; and each process its
     /// quit game left, handed to <see cref="AddLeftover"/>. One gone is left out.
     /// </summary>
@@ -857,8 +860,9 @@ internal sealed partial class SessionRegistry(BridgeListener listener, ILogger<G
     private static IReadOnlyList<int>? StillRunningOrNull(KilledGamesWait waited) => waited.StillRunning.Count == 0 ? null : waited.StillRunning;
 
     /// <summary>
-    /// stop_project on a folder no session runs: first waits once more for what a stop of a stopped session there left running,
-    /// a killed game or a process its quit game left (<see cref="WaitForStoppedGamesAsync"/>), then, under the folder's prep
+    /// stop_project on a folder no session runs: first waits for what a stopped session there left running, a killed game or a
+    /// process its quit game left, whether a stop ended the session or its game quit by itself
+    /// (<see cref="WaitForStoppedGamesAsync"/>), then, under the folder's prep
     /// lock, stops its warm headless host if one runs, releases this server's own override.cfg again when an earlier release
     /// failed, and clears a dead server's leftover override.cfg and armed.json (<see cref="ClearIdleFolder"/>).
     /// </summary>

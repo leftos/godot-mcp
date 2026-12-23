@@ -27,8 +27,9 @@ internal static partial class LeftBehind
     public static IReadOnlyList<string> Find(Process game, ILogger logger) => [.. FindProcesses(game, logger).Select(Describe)];
 
     /// <summary>
-    /// The game's child processes still running, with their ids and image names. Call it before the console wrapper is ended,
-    /// whose job ends them. A list that cannot be read is logged at Debug and comes back empty.
+    /// The game's child processes still running, with their ids and image names. Call it before a console wrapper still
+    /// running is ended, whose job ends those in it; one that has gone does not show them gone, since a game of Godot 4.8 starts
+    /// every program but Godot itself outside that job. A list that cannot be read is logged at Debug and comes back empty.
     /// </summary>
     /// <param name="game">The game's process, with its handle still open so its start time stays readable.</param>
     /// <param name="logger">Where a failed read is logged.</param>
@@ -317,10 +318,11 @@ internal static partial class LeftBehind
     internal readonly record struct ListedProcess(int Id, int ParentId, string Name, DateTime? Created = null);
 
     /// <summary>
-    /// A process a quit game left that was still running after the stop's kill wait, kept for a later stop to wait for again:
-    /// its id, its creation time as <see cref="Process.StartTime"/> read it through the stop's handle (local time, so it compares
-    /// with a later read of the same process), null when the stop could not open it and could not read the time through the
-    /// wait-rights probe either, and its image name.
+    /// A process a quit game left, kept for a later stop to wait for: one the exit handler of a game that quit by itself found,
+    /// before any stop; one a stop is waiting for; or one still running after the stop's kill wait. It holds the process's id, its
+    /// creation time as <see cref="Process.StartTime"/> read it through an open handle (local time, so it compares with a later
+    /// read of the same process), null when it could not be opened and the wait-rights probe could not read the time either, and
+    /// its image name.
     /// </summary>
     internal readonly record struct Remembered(int Id, DateTime? StartTime, string Name);
 

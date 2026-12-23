@@ -110,7 +110,7 @@ internal sealed partial class GodotSession(SessionSpec spec, SessionRegistry reg
     private volatile SessionClock _clock = new();
     private GodotRun? _run;
 
-    /// <summary><see cref="LeftStillRunning"/>, replaced whole on the stop's thread and read on a registry thread.</summary>
+    /// <summary><see cref="LeftStillRunning"/>, replaced whole on the stop's or the exit handler's thread and read on a registry thread.</summary>
     private IReadOnlyList<LeftBehind.Remembered> _leftStillRunning = [];
 
     public string Name { get; } = spec.Name;
@@ -163,9 +163,10 @@ internal sealed partial class GodotSession(SessionSpec spec, SessionRegistry reg
     public StartWindow? GameStartWindow { get; private set; }
 
     /// <summary>
-    /// The processes the last run's quit game left, for a later stop to wait for again: during the stop's kill wait every child
-    /// it opened and every child it could not open, and after it those opened still running and those it could not open; empty
-    /// from each new run's hello. Replaced as a whole, never changed in place, as a later stop reads it unlocked.
+    /// The processes the last run's quit game left, for a later stop to wait for again: from the run's exit, and during a stop's
+    /// waits for them, every child opened and every child that could not be; after a stop, those opened still running and those it
+    /// could not open; empty from each new run's hello. Replaced as a whole, never changed in place, as a later stop reads it
+    /// unlocked.
     /// </summary>
     public IReadOnlyList<LeftBehind.Remembered> LeftStillRunning
     {
@@ -517,8 +518,10 @@ internal sealed partial class GodotSession(SessionSpec spec, SessionRegistry reg
 
     /// <summary>
     /// The server's own exit: a live game it launched is stopped as stop_project stops it (a ping, the shutdown command, then
-    /// the grace, and a kill for a game silent or still running after it), without waiting on the gate. An attached game is
-    /// left running and only its attach file removed. The registry bounds the wait, kills a game still running at its cap
+    /// the grace, and a kill for a game silent or still running after it), without waiting on the gate. What the game of a run
+    /// that has already exited left running is ended (<see cref="EndWrapperAsync"/>). What an editor left is neither listed nor
+    /// waited for, whether it quits now (<see cref="EndEditorWrapperAsync"/>) or had already exited. An attached game is left
+    /// running and only its attach file removed. The registry bounds the wait, kills a game still running at its cap
     /// (<see cref="KillAtShutdownAsync"/>) and removes the override files.
     /// </summary>
     /// <returns>
@@ -546,7 +549,11 @@ internal sealed partial class GodotSession(SessionSpec spec, SessionRegistry reg
 
         if (run.IsRunning)
         {
-            await StopRunningAsync(run);
+            await StopRunningAsync(run, Kind == SessionKind.Editor ? EndEditorWrapperAsync : EndWrapperAsync);
+        }
+        else if (Kind == SessionKind.Run)
+        {
+            await EndWrapperAsync(run);
         }
 
         return true;
@@ -715,7 +722,11 @@ internal sealed partial class GodotSession(SessionSpec spec, SessionRegistry reg
     /// What a game that quit left behind as the stop ended it: the processes it left running, as leftRunning lists them, and the
     /// warning naming those still running after the kill wait.
     /// </summary>
-    private readonly record struct WrapperEnd(IReadOnlyList<string> LeftRunning, string? Warning);
+    private readonly record struct WrapperEnd(IReadOnlyList<string> LeftRunning, string? Warning)
+    {
+        /// <summary>The end of a game that left nothing to report.</summary>
+        public static WrapperEnd Nothing => new([], Warning: null);
+    }
 
     /// <summary>
     /// A run <see cref="PrepareAndStartAsync"/> started: the run, its prep, the wait for its bridge's hello (registered before
@@ -1732,11 +1743,12 @@ internal sealed partial class GodotSession(SessionSpec spec, SessionRegistry reg
     /// <summary>
     /// Stops a running game: a silent one is killed at once; one that answers is asked to quit, and killed if it has not
     /// exited within the grace. The grace watches the game's own process when the run has a handle on it, since on Windows
-    /// the console wrapper also waits for every process the game started; a game that quit is then followed by
-    /// <see cref="EndWrapperAsync"/>.
+    /// the console wrapper can also wait for processes the game started: all of them on Godot 4.7, only those that are Godot
+    /// itself on 4.8, whose others leave the wrapper's job. A game that quit is then followed by <paramref name="afterQuit"/>, which
+    /// ends the wrapper: <see cref="EndWrapperAsync"/>, or <see cref="EndEditorWrapperAsync"/> for an editor at the server's exit.
     /// </summary>
-    private Task<RunEnd> StopRunningAsync(GodotRun run) =>
-        StopGameAsync(run.Connection, run.Game ?? run.Process, () => KillAsync(run), () => EndWrapperAsync(run));
+    private Task<RunEnd> StopRunningAsync(GodotRun run, Func<GodotRun, Task<WrapperEnd>> afterQuit) =>
+        StopGameAsync(run.Connection, run.Game ?? run.Process, () => KillAsync(run), () => afterQuit(run));
 
     /// <summary>
     /// Stops a game through its bridge <paramref name="connection"/>: a silent one is ended with <paramref name="kill"/> at once;
@@ -1886,47 +1898,173 @@ internal sealed partial class GodotSession(SessionSpec spec, SessionRegistry reg
     }
 
     /// <summary>
-    /// After the game quit: waits up to <see cref="WrapperExitWait"/> of load-adjusted time on the registry's launch clock
-    /// (<see cref="WrapperExitsAsync"/>) for the console wrapper to follow it, as it does unless the game left processes running.
-    /// A wrapper still running then is killed, which closes its job, kill-on-close, and so ends those processes: each the game
-    /// left running is opened before the wrapper's kill and waited for, not killed, on the wrapper's kill wait, so the folder
-    /// they hold as their current directory is free when the stop returns.
+    /// Once the game has quit, ends what it left: waits up to <see cref="WrapperExitWait"/> of load-adjusted time on the
+    /// registry's launch clock (<see cref="WrapperExitsAsync"/>) for a console wrapper still running to follow it, then lists the
+    /// game's children whether or not the wrapper went, since a wrapper that has gone does not show them gone: Godot 4.8 starts
+    /// every program but itself outside the wrapper's job. What is listed is ended, or for an editor waited for, by
+    /// <see cref="EndLeftoversAsync"/>. Nothing is done for a run without a handle on its game, or whose game still runs.
     /// </summary>
     /// <returns>
-    /// The processes the game left running, as leftRunning lists them, empty when the wrapper exited by itself; and the warning
-    /// naming those still running after the kill wait, null when all are gone.
+    /// The processes the game left running, as leftRunning lists them, empty when the wrapper has gone and none outlasted its
+    /// grace; and the warning naming those still running after the kill wait and those that could not be opened, null for none.
     /// </returns>
     private async Task<WrapperEnd> EndWrapperAsync(GodotRun run)
     {
-        if (run.Game is not { } game || !run.IsRunning || await WrapperExitsAsync(run.Process))
+        if (run.Game is not { } game || !HasQuit(game))
         {
-            return new WrapperEnd([], Warning: null);
+            return WrapperEnd.Nothing;
         }
 
+        bool wrapperGone = !run.IsRunning || await WrapperExitsAsync(run.Process);
         LeftBehind.ChildListing listing = LeftBehind.ListChildren(game, _logger);
-        IReadOnlyList<LeftBehind.ListedProcess> listed = listing.Children;
-        IReadOnlyList<string> leftRunning = [.. listed.Select(LeftBehind.Describe)];
-        Log.GameLeftProcessesRunning(_logger, run.ProjectDir, leftRunning.Count == 0 ? "no process it could list" : string.Join(", ", leftRunning));
+        return wrapperGone && listing.Children.Count == 0 ? WrapperEnd.Nothing : await EndLeftoversAsync(run, game, listing, wrapperGone);
+    }
+
+    /// <summary>
+    /// Once an editor has quit at the server's exit, ends its console wrapper alone: one that outlasts
+    /// <see cref="WrapperExitWait"/> of load-adjusted time (<see cref="WrapperExitsAsync"/>) is killed, whose job ends what is in
+    /// it, and waited for on the kill wait. What the editor left is neither listed nor waited for, since it can be the user's own
+    /// program, which would only hold the exit.
+    /// </summary>
+    /// <returns><see cref="WrapperEnd.Nothing"/>, since the exit reports nothing.</returns>
+    private async Task<WrapperEnd> EndEditorWrapperAsync(GodotRun run)
+    {
+        if (run.IsRunning && !await WrapperExitsAsync(run.Process))
+        {
+            await RunKill.KillAndWaitWithAsync(run.Process, new Leftovers([], Kill: false), registry.LaunchClock, _logger, ProjectDir);
+        }
+
+        return WrapperEnd.Nothing;
+    }
+
+    /// <summary>
+    /// Ends the processes of <paramref name="listing"/> the quit <paramref name="game"/> left, each opened first and its creation
+    /// time checked, so nothing else is killed. With <paramref name="wrapperGone"/> they first get the wrapper's own grace to go by
+    /// themselves (<see cref="StayedAsync"/>). Then a wrapper still running is killed, whose job ends what is in it, and after it
+    /// each leftover of a run, with its tree; an editor's, which can be the user's own programs, are never killed here. All are
+    /// waited for on the one kill wait, so the folder they hold as their current directory is free when the stop returns.
+    /// </summary>
+    /// <returns>What <see cref="EndWrapperAsync"/> returns.</returns>
+    private async Task<WrapperEnd> EndLeftoversAsync(GodotRun run, Process game, LeftBehind.ChildListing listing, bool wrapperGone)
+    {
         LeftBehind.OpenedChildren opened = registry.OpenLeftChildren(game, listing, _logger);
-        List<Process> children = opened.Processes;
         try
         {
-            // Published before the wrapper's kill ends the session's liveness, so a folder stop in between finds them to wait for.
-            LeftStillRunning = Remember(children, listed, [.. children.Select(child => child.Id)], opened.Unopened);
+            // Published before the next wait, during which the session is not live once its wrapper has gone, so a folder stop in
+            // between finds them to wait for.
+            LeftStillRunning = RememberAll(listing, opened);
+            IReadOnlyList<LeftBehind.ListedProcess> listed = wrapperGone ? await StayedAsync(listing, opened) : listing.Children;
+            if (wrapperGone && listed.Count == 0)
+            {
+                LeftStillRunning = [];
+                return WrapperEnd.Nothing;
+            }
+
+            IReadOnlyList<string> leftRunning = [.. listed.Select(LeftBehind.Describe)];
+            Log.GameLeftProcessesRunning(
+                _logger,
+                run.ProjectDir,
+                leftRunning.Count == 0 ? "no process it could list" : string.Join(", ", leftRunning)
+            );
             // The game quit, so the wrapper still running is no kill the stop reports: its wait is only logged. Only the game's
             // children still running after it are.
-            KilledGamesWait waited = await RunKill.KillAndWaitWithAsync(run.Process, children, registry.LaunchClock, _logger, ProjectDir);
-            LeftStillRunning = Remember(children, listed, waited.StillRunning, opened.Unopened);
+            Leftovers leftovers = new(opened.Processes, Kill: Kind == SessionKind.Run);
+            KilledGamesWait waited = await RunKill.KillAndWaitWithAsync(run.Process, leftovers, registry.LaunchClock, _logger, ProjectDir);
+            LeftStillRunning = Remember(opened.Processes, listed, waited.StillRunning, opened.Unopened);
             return new WrapperEnd(leftRunning, DescribeLeftBehind(listed, waited, opened.Unopened));
         }
         finally
         {
-            foreach (Process child in children)
-            {
-                child.Dispose();
-            }
+            DisposeAll(opened.Processes);
         }
     }
+
+    /// <summary>
+    /// Gives the <paramref name="opened"/> processes of a quit game whose console wrapper has gone the wrapper's own
+    /// <see cref="WrapperExitWait"/> of load-adjusted time, on the registry's launch clock, to go by themselves.
+    /// </summary>
+    /// <returns>
+    /// Those of <paramref name="listing"/> still running after it, and those Windows refused to open; one that had gone before it
+    /// could be opened is in neither.
+    /// </returns>
+    private async Task<IReadOnlyList<LeftBehind.ListedProcess>> StayedAsync(LeftBehind.ChildListing listing, LeftBehind.OpenedChildren opened)
+    {
+        using LoadDeadline grace = registry.LaunchClock.Start(WrapperExitWait);
+        IReadOnlyList<int> stillRunning = await ProcessExit.WaitUntilGoneAsync(
+            [.. opened.Processes.Select(child => (child.Id, child.SafeHandle))],
+            grace
+        );
+        HashSet<int> stayed = [.. stillRunning, .. opened.Unopened.Select(child => child.Id)];
+        return [.. listing.Children.Where(child => stayed.Contains(child.Id))];
+    }
+
+    /// <summary>
+    /// Whether <paramref name="game"/> has exited; false for one the run let go of meanwhile, which leaves nothing to look up.
+    /// </summary>
+    private static bool HasQuit(Process game)
+    {
+        try
+        {
+            return game.HasExited;
+        }
+        catch (InvalidOperationException)
+        {
+            // Disposed as the run let go of it (ObjectDisposedException is one).
+            return false;
+        }
+    }
+
+    private static void DisposeAll(IEnumerable<Process> processes)
+    {
+        foreach (Process process in processes)
+        {
+            process.Dispose();
+        }
+    }
+
+    /// <summary>
+    /// Remembers what the game of a run that exited by itself left running, for a stop on the folder alone, which finds no live
+    /// session there, to wait for: nothing is killed or waited for here. Nothing is changed once a stop has let go of the game,
+    /// nor when a stop or a failed restart has already remembered what outlived it: that says more than a new listing, which
+    /// skips a killed process whose exit code is set. A failure is logged at Debug.
+    /// </summary>
+    private void RememberLeftovers(GodotRun run)
+    {
+        if (run.Game is not { } game || LeftStillRunning.Count > 0)
+        {
+            return;
+        }
+
+        try
+        {
+            if (!HasQuit(game))
+            {
+                return;
+            }
+
+            LeftBehind.ChildListing listing = LeftBehind.ListChildren(game, _logger);
+            LeftBehind.OpenedChildren opened = registry.OpenLeftChildren(game, listing, _logger);
+            try
+            {
+                LeftStillRunning = RememberAll(listing, opened);
+            }
+            finally
+            {
+                DisposeAll(opened.Processes);
+            }
+        }
+        catch (Exception e) when (e is InvalidOperationException or Win32Exception or UnauthorizedAccessException)
+        {
+            Log.LeftRunningUnreadable(_logger, e, GameProcessId ?? 0);
+        }
+    }
+
+    /// <summary>
+    /// Every process of <paramref name="listing"/> that was <paramref name="opened"/> or refused the open, as
+    /// <see cref="Remember"/> keeps them.
+    /// </summary>
+    private IReadOnlyList<LeftBehind.Remembered> RememberAll(LeftBehind.ChildListing listing, LeftBehind.OpenedChildren opened) =>
+        Remember(opened.Processes, listing.Children, [.. opened.Processes.Select(child => child.Id)], opened.Unopened);
 
     /// <summary>
     /// The warning naming the processes of <paramref name="listed"/> still running when <paramref name="waited"/> ended, then
@@ -1991,7 +2129,8 @@ internal sealed partial class GodotSession(SessionSpec spec, SessionRegistry reg
 
     /// <summary>
     /// Ends a run the way stop_project does, without releasing the folder: a silent game is killed at once, one that answers
-    /// is asked to quit and killed after the grace; then its connection is closed.
+    /// is asked to quit and killed after the grace, and what a game that had already gone left running is ended
+    /// (<see cref="EndWrapperAsync"/>); then its connection is closed.
     /// </summary>
     /// <returns>
     /// Whether the game had to be killed and why, the processes it left running when it quit, and the warnings when a debugger
@@ -2004,9 +2143,9 @@ internal sealed partial class GodotSession(SessionSpec spec, SessionRegistry reg
         string? warning = WarnIfDebugged(wasRunning);
         RunEnd ended = (wasRunning, discard) switch
         {
-            (false, _) => new RunEnd(Killed: false, Warning: null, KillReason: null, LeftRunning: [], QuitMs: null),
+            (false, _) => await EndExitedRunAsync(run),
             (true, true) => new RunEnd(Killed: true, await KillAsync(run), GameKillReason.Discarded, LeftRunning: [], QuitMs: null),
-            (true, false) => await StopRunningAsync(run),
+            (true, false) => await StopRunningAsync(run, EndWrapperAsync),
         };
         if (run.Connection is not null)
         {
@@ -2021,10 +2160,18 @@ internal sealed partial class GodotSession(SessionSpec spec, SessionRegistry reg
         };
     }
 
+    /// <summary>The end of a run that had already exited: only what its game left running is ended and reported.</summary>
+    private async Task<RunEnd> EndExitedRunAsync(GodotRun run)
+    {
+        WrapperEnd left = await EndWrapperAsync(run);
+        return new RunEnd(Killed: false, left.Warning, KillReason: null, left.LeftRunning, QuitMs: null);
+    }
+
     /// <summary>
     /// The warning when the stop killed a run whose game's hello named its pid but whose process the run could not open, so the
-    /// kill waited only for the console wrapper; null otherwise. A game that quit needs none: the wrapper exits by itself only
-    /// once its job has no process left, so the game is gone. The pid is not probed, since another process may have taken it.
+    /// kill waited only for the console wrapper; null otherwise. A game that quit needs none: the wrapper never exits by
+    /// itself before its game, so the game is gone, though processes it started may not be. The pid is not probed, since another
+    /// process may have taken it.
     /// </summary>
     private string? WarnIfNoGameHandle(GodotRun run, bool killed) =>
         killed && run.Game is null && GameProcessId is int pid
@@ -2078,7 +2225,8 @@ internal sealed partial class GodotSession(SessionSpec spec, SessionRegistry reg
     private static TaskCompletionSource NewExitHandled() => new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     /// <summary>
-    /// Releases the folder once the session's current run has exited. The exit of a run a restart has replaced only logs:
+    /// Releases the folder once the session's current run has exited, then remembers what its game left running
+    /// (<see cref="RememberLeftovers"/>). The exit of a run a restart has replaced only logs:
     /// the folder and its override belong to the newer run. Internal so the unit tests can raise an exit.
     /// </summary>
     internal async Task OnRunExitedAsync(GodotRun run)
@@ -2126,6 +2274,11 @@ internal sealed partial class GodotSession(SessionSpec spec, SessionRegistry reg
             // Set only for the session's current run, so a replaced run's exit never reaches the folder.
             try
             {
+                if (handled is not null)
+                {
+                    RememberLeftovers(run);
+                }
+
                 DeleteScratchUserDataAfterExit(current: handled is not null, run);
                 ReleaseGateAfterExit();
             }
