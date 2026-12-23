@@ -725,6 +725,9 @@ The command runs at below-normal priority, so a gated command needs no `nice` or
 - **A new itest group goes into a lane by what it is sensitive to, and its slot by what it runs.** Groups that assert wall-clock timings (a deadline, a frame count over a wait, a sub-second answer) go in the `timing` lane, so no two of them run at once; the others go in `build` or `untimed`, whichever keeps the three lanes' times closest (the build lane was the long pole before `untimed` took sessions, headless and nodes).
 
   A group whose tests build C# is listed in `$itestHeavyGroups` and takes a heavy gate slot wherever its lane is; the rest take a light one. A new source folder or file kind gets a rule in `$itestRules`, else `itest-groups` names it `unmapped` and every group runs for it.
+- **No test asserts a time.** A test waits on what the product leaves (a log line, a file, a state, a signal, a count), and a product timeout under test runs on an injected clock (`FakeTimeProvider`, `FakeLoadSource` with `LoadClock`). The only wall-clock bound is a hang guard of minutes that fails as "hung" (`TestTimeouts.OwnLaunchMs`, `RegistryHarness.HangGuard`).
+
+  A budget asserts measured work (thread CPU time, an operation count). A test that cannot be written so is rewritten or deleted, never given a longer timeout or the machine alone. Older tests that still break the rule are GMCP-299's to convert.
 - **A test's wall-clock bound fails under the full suite, not under machine load alone.**
 
   A lone below-normal process sees timers about 30 ms late on a 75%-busy machine, but the hook's full unit run, its classes in parallel, has shown 2.5 s. A timer the code owns runs on its `LoadClock`'s `Time` so the test drives a `FakeTimeProvider` (the listener's hello timeout does); a latency the test cannot fake is bounded by the slow path it rules out (a call's own timeout, a graceful stop's waits), never by a small multiple of the fast one.

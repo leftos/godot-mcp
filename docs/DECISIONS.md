@@ -990,6 +990,9 @@ The user's two Godot projects (opening-hand and delve-the-dungeon, both C#, Godo
     - **Not gated**: `cs_get`, `cs_set`, `set_property`, the input tools, plain waits and reads, output waits, `batch_drive` itself (its steps run one at a time and each takes the lane through its tool) and `run_scratches`' own walk.
     - **Ruled out: a queue that runs the calls in the order sent.** The MCP SDK starts each request on the thread pool in no set order, so the order sent cannot be known: a queue would only fix the order the race produced. Under refusal the race still decides which of two same-turn calls wins, so the refused one may be the one sent first; the text says what to do either way.
     - **Not covered**: a fire-and-forget method (`PlayStep` through `call_method`, whose step's task outlives the call), since the request ends before its step does (GMCP-656).
+59. **Durable docs point into this repo by symbol, and into Godot by line** (GMCP-411; a user ruling for every repo, with an orchestrator decision for the Godot citations). A README, an architecture or subsystem doc, a skill or a decision names this repo's code by symbol, heading or test name, and states no count a command can report, since a line number or a tally goes stale with the next edit.
+
+    A citation into the Godot source keeps its file and lines, because it is made against a fixed tag, which it names.
 
 ## Wire
 
