@@ -198,6 +198,13 @@ internal sealed partial class SessionRegistry(BridgeListener listener, ILogger<G
     /// </summary>
     internal Func<ProcessStartInfo, bool, IRunProcess>? RunProcessFactory { get; init; }
 
+    /// <summary>
+    /// The product version text of the Godot executable at a path, which the SDK upgrade guard reads before a launch that
+    /// could rewrite a project file: <see cref="SdkUpgradeGuard.ReadProductVersion"/> unless set, as a test sets it to stand in
+    /// for a Godot build. Each prep the registry or its sessions build gets it.
+    /// </summary>
+    internal Func<string, string?> GodotVersionOf { get; init; } = SdkUpgradeGuard.ReadProductVersion;
+
     internal ILogger Logger => logger;
 
     /// <summary>
@@ -1566,6 +1573,7 @@ internal sealed partial class SessionRegistry(BridgeListener listener, ILogger<G
             )
             {
                 RetryBootCrashOnce = RetryBootCrashOnce,
+                GodotVersionOf = GodotVersionOf,
             };
             return await ProjectPrep.RunAsync(context, cancellationToken);
         }
@@ -2497,6 +2505,7 @@ internal sealed partial class SessionRegistry(BridgeListener listener, ILogger<G
                 )
                 {
                     RetryBootCrashOnce = RetryBootCrashOnce,
+                    GodotVersionOf = GodotVersionOf,
                 };
                 return await ProjectPrep.RunAsync(context, limit.Token);
             }

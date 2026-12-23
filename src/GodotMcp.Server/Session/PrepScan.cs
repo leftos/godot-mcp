@@ -121,7 +121,8 @@ internal static partial class PrepScan
 
     /// <summary>
     /// The csproj project.godot's <c>[dotnet] project/assembly_name</c> names (as Godot's GodotSharpDirs finds it), else the
-    /// only <c>*.csproj</c> beside project.godot.
+    /// only <c>*.csproj</c> beside project.godot, whatever its name, where Godot opens only the one named after
+    /// <c>config/name</c> (<see cref="SdkUpgradeGuard"/>).
     /// </summary>
     public static CsprojLookup FindCsproj(string projectDir)
     {
@@ -1082,7 +1083,7 @@ internal static partial class PrepScan
     /// header (with its brackets) and the <paramref name="key"/> under it, spaces around the <c>=</c> allowed, a value
     /// spanning lines given whole (<see cref="GodotConfigText.Read"/>); null when absent.
     /// </summary>
-    private static string? RawSetting(string projectFile, string section, string key)
+    internal static string? RawSetting(string projectFile, string section, string key)
     {
         foreach (ConfigEntry entry in GodotConfigText.Read(File.ReadLines(projectFile)))
         {

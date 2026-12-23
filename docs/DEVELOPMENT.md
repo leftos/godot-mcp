@@ -112,6 +112,8 @@ Both engines share a worktree's folder on the builder, so use a worktree per eng
 
   It also covers prep (`ProjectPrepChecksTests`: finding the csproj and assembly, compiler-error parsing; `ProjectStalenessTests`: staleness against sources, the stamp and ignored folders).
 
+  `SdkUpgradeGuardTests` covers the `.csproj` version check: the versions refused and let through, where the project's version is read from, which project file is judged and what an unreadable file logs. `ProjectPrepChecksTests` covers its refusal of a due import and the registry's version reader reaching a prep, and `EditorLaunchSdkGuardTests` its refusal of an editor launch.
+
   For prep, `ProjectImportTests` covers the import trigger, the uid cache compared by contents with `.uid` files and scene header uids, folders the scan skips left out, and the `uid://` decoding pinned to values the engine printed.
 
   For prep, `ToolProcessOutputTests` covers stdin closed, the log and exit code, the output grace; `ToolProcessCeilingTests` the ceiling's tree kill, a grandchild's CPU counted; and `ToolProcessStallTests` the stall kill of a silent child and not of a chatty one or of a tree that cannot be measured.

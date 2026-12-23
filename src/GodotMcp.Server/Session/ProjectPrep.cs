@@ -37,6 +37,18 @@ internal sealed record PrepContext(string ProjectDir, ILogger Logger, Func<IRead
     /// <see cref="SessionRegistry.RetryBootCrashOnce"/>.
     /// </summary>
     public required bool RetryBootCrashOnce { get; init; }
+
+    /// <summary>
+    /// The product version text of the Godot executable at a path, read before an import that could rewrite the project file:
+    /// <see cref="SdkUpgradeGuard.ReadProductVersion"/> unless set, as a test sets it to stand in for a Godot build.
+    /// </summary>
+    public Func<string, string?> GodotVersionOf { get; init; } = SdkUpgradeGuard.ReadProductVersion;
+
+    /// <summary>
+    /// Whether the launch already judged this Godot against the project file under the same folder lock, so a due import
+    /// does not judge it again: set by an editor launch, which the SDK upgrade guard judged before its prep.
+    /// </summary>
+    public bool SdkJudged { get; init; }
 }
 
 /// <summary>
@@ -515,6 +527,7 @@ internal static partial class ProjectPrep
             return new PrepStep("not-needed", null, null);
         }
 
+        RefuseSdkUpgrade(context);
         IReadOnlyList<string> missingSidecars = basis.MissingSidecars;
         IReadOnlyList<string> others = context.RunningSessions();
         if (others.Count > 0)
@@ -557,6 +570,24 @@ internal static partial class ProjectPrep
             }
 
             throw new SessionException(e.Message + " " + stopped, e);
+        }
+    }
+
+    /// <summary>
+    /// Refuses a due import whose Godot would rewrite the project's .csproj to another Godot.NET.Sdk version, before any
+    /// session is asked to stop and before the before-import hook runs.
+    /// </summary>
+    /// <exception cref="SessionException">The server's Godot version and the project's Godot.NET.Sdk major.minor differ.</exception>
+    private static void RefuseSdkUpgrade(PrepContext context)
+    {
+        if (context.SdkJudged)
+        {
+            return;
+        }
+
+        if (SdkUpgradeGuard.Check(context.ProjectDir, context.GodotVersionOf, context.Logger, SdkUpgradeGuard.ImportAction) is { } refusal)
+        {
+            throw new SessionException(refusal);
         }
     }
 

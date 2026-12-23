@@ -99,6 +99,7 @@ internal static class HeadlessRunner
                 ImportSkipHint = request.ImportSkipHint,
                 BuildWhenUnsaved = request.ReportsBuild,
                 RetryBootCrashOnce = registry.RetryBootCrashOnce,
+                GodotVersionOf = registry.GodotVersionOf,
             };
             PrepOutcome prep = request.Prep switch
             {

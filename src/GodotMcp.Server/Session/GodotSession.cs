@@ -878,6 +878,23 @@ internal sealed partial class GodotSession(SessionSpec spec, SessionRegistry reg
     }
 
     /// <summary>
+    /// Refuses opening the project in the editor when the editor's Godot version and the project's Godot.NET.Sdk major.minor
+    /// differ, since the editor's C# plugin would rewrite the project file to its own version. A game launch is not judged
+    /// here: only its prep's due import is.
+    /// </summary>
+    /// <exception cref="SessionException">The editor's Godot version and the project's Godot.NET.Sdk major.minor differ.</exception>
+    private void RefuseSdkUpgrade(LaunchRequest request, string godotPath)
+    {
+        if (
+            request.EditorHost is not null
+            && SdkUpgradeGuard.Check(ProjectDir, godotPath, registry.GodotVersionOf, _logger, SdkUpgradeGuard.EditorAction) is { } refusal
+        )
+        {
+            throw new SessionException(refusal);
+        }
+    }
+
+    /// <summary>
     /// Under the folder's prep lock, which every launch takes, so no game starts on the folder while a prep builds or
     /// imports there: looks Godot up, builds a stale C# assembly and runs a due import (unless the request says never),
     /// stops the run a restart replaces, writes the override and starts Godot. The prep runs before anything is stopped or
@@ -896,6 +913,7 @@ internal sealed partial class GodotSession(SessionSpec spec, SessionRegistry reg
         try
         {
             string godotPath = Installation.FindGodot();
+            RefuseSdkUpgrade(request, godotPath);
             PrepContext context = new(
                 ProjectDir,
                 _logger,
@@ -904,6 +922,8 @@ internal sealed partial class GodotSession(SessionSpec spec, SessionRegistry reg
             )
             {
                 RetryBootCrashOnce = registry.RetryBootCrashOnce,
+                GodotVersionOf = registry.GodotVersionOf,
+                SdkJudged = request.EditorHost is not null,
             };
             PrepResult prep = request.Prepare ? await ProjectPrep.RunAsync(context, cancellationToken) : PrepResult.SkippedFor(ProjectDir, _logger);
             string bridgeScript = Installation.FindBridgeScript();

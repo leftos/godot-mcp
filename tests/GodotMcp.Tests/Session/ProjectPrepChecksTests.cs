@@ -1,5 +1,7 @@
+using System.Text.Json.Nodes;
 using GodotMcp.Server.Session;
 using GodotMcp.Server.Tools;
+using GodotMcp.Server.Wire;
 using GodotMcp.TestSupport;
 using Microsoft.Extensions.Logging.Abstractions;
 using ModelContextProtocol;
@@ -10,6 +12,7 @@ namespace GodotMcp.Tests.Session;
 /// The prep checks that read no repository: which csproj and assembly a project has, the compile-items log, the compiler
 /// errors a failed build reports, and the prepare option.
 /// </summary>
+[Collection(LaunchRefusesNoGlTests.GodotPathCollection)]
 public sealed class ProjectPrepChecksTests : IDisposable
 {
     private const string GlobalLoaderSource = "[GlobalClass, Tool]\npublic partial class Loader : ResourceFormatLoader { }\n";
@@ -20,8 +23,16 @@ public sealed class ProjectPrepChecksTests : IDisposable
         + "window/size/viewport_width=1\nlast\",\n\"script\": null\n)";
 
     private readonly TempDirectory _temp = new();
+    private readonly string? _configuredGodot = Environment.GetEnvironmentVariable(Installation.GodotPathVariable);
+    private readonly string _godot = typeof(ProjectPrepChecksTests).Assembly.Location;
 
-    public void Dispose() => _temp.Dispose();
+    public ProjectPrepChecksTests() => Environment.SetEnvironmentVariable(Installation.GodotPathVariable, _godot);
+
+    public void Dispose()
+    {
+        Environment.SetEnvironmentVariable(Installation.GodotPathVariable, _configuredGodot);
+        _temp.Dispose();
+    }
 
     /// <summary>A GDScript game with a .uid file and no UID cache, so an import is due.</summary>
     private string ImportDueGame()
@@ -29,6 +40,21 @@ public sealed class ProjectPrepChecksTests : IDisposable
         string game = ProjectPrepFixtures.CreateGame(_temp, null);
         File.WriteAllText(Path.Combine(game, "main.gd"), "extends Node\n");
         File.WriteAllText(Path.Combine(game, "main.gd.uid"), "uid://bq3lfv6wdnbx8\n");
+        return game;
+    }
+
+    /// <summary>A C# game whose Debug assembly is recorded current, so the prep's build is up to date.</summary>
+    private string CSharpGame(bool importDue)
+    {
+        string game = ProjectPrepFixtures.CreateGame(_temp, null, "Game.csproj");
+        if (importDue)
+        {
+            File.WriteAllText(Path.Combine(game, "main.gd"), "extends Node\n");
+            File.WriteAllText(Path.Combine(game, "main.gd.uid"), "uid://bq3lfv6wdnbx8\n");
+        }
+
+        ProjectPrepFixtures.WriteFile(PrepScan.AssemblyPath(game, "Game"), "dll", ProjectPrepFixtures.Built);
+        ProjectPrepFixtures.RecordBuild(game);
         return game;
     }
 
@@ -505,6 +531,138 @@ public sealed class ProjectPrepChecksTests : IDisposable
                 + "stop them first, or pass options.prepare: \"never\" to launch without importing.",
             refused.Message
         );
+    }
+
+    [Fact]
+    public async Task AnImportThatWouldRewriteTheProjectIsRefusedBeforeTheSessionsAndTheHook()
+    {
+        string game = CSharpGame(importDue: true);
+        List<string> calls = [];
+        PrepContext context = new(
+            game,
+            NullLogger.Instance,
+            () =>
+            {
+                calls.Add("sessions");
+                return [];
+            },
+            () =>
+            {
+                calls.Add("hook");
+                throw new InvalidOperationException("the hook ran");
+            }
+        )
+        {
+            RetryBootCrashOnce = false,
+            GodotVersionOf = _ => "4.8.stable.mono.official",
+        };
+
+        SessionException refused = await Assert.ThrowsAsync<SessionException>(() =>
+            ProjectPrep.RunAsync(context, TestContext.Current.CancellationToken)
+        );
+
+        string csproj = Path.Combine(game, "Game.csproj");
+        Assert.Equal(
+            $"{csproj} is on Godot.NET.Sdk 4.7.2, and the server's Godot ({_godot}) is 4.8: an import would rewrite the project "
+                + "file for 4.8, so Godot was not started. Point GODOT_PATH at a Godot 4.7 console executable, or change the "
+                + "project's version on purpose by opening it once in the Godot 4.8 editor.",
+            refused.Message
+        );
+        Assert.Empty(calls);
+    }
+
+    [Fact]
+    public async Task AProjectWithNothingToImportIsNotRefusedByTheGuard()
+    {
+        string game = CSharpGame(importDue: false);
+        bool readVersion = false;
+        PrepContext context = new(game, NullLogger.Instance, () => [], () => { })
+        {
+            RetryBootCrashOnce = false,
+            GodotVersionOf = _ =>
+            {
+                readVersion = true;
+                return "4.8.stable.mono.official";
+            },
+        };
+
+        PrepResult result = await ProjectPrep.RunAsync(context, TestContext.Current.CancellationToken);
+
+        Assert.Equal("not-needed", result.Import);
+        Assert.False(readVersion, "the guard read Godot's version for a project with nothing to import");
+    }
+
+    [Fact]
+    public async Task ADueImportUnderTheSameMajorMinorStillAsksForTheSessions()
+    {
+        string game = CSharpGame(importDue: true);
+        List<string> calls = [];
+        PrepContext context = new(
+            game,
+            NullLogger.Instance,
+            () =>
+            {
+                calls.Add("sessions");
+                return ["game"];
+            },
+            () => calls.Add("hook")
+        )
+        {
+            RetryBootCrashOnce = false,
+            GodotVersionOf = _ => "4.7.2.stable.mono.official",
+        };
+
+        SessionException refused = await Assert.ThrowsAsync<SessionException>(() =>
+            ProjectPrep.RunAsync(context, TestContext.Current.CancellationToken)
+        );
+
+        Assert.Contains("session(s) game are running on it", refused.Message, StringComparison.Ordinal);
+        Assert.Equal(["sessions"], calls);
+    }
+
+    [Fact]
+    public async Task ARegistrysVersionSeamReachesAHeadlessPrepsGuard()
+    {
+        string game = CSharpGame(importDue: true);
+        using BridgeListener listener = new(NullLogger<BridgeListener>.Instance);
+        using SessionRegistry registry = SeamRegistry(listener);
+        HeadlessRequest request = new(game, "validate", new JsonObject { ["targets"] = new JsonArray() }, HeadlessPrep.Run, TimeSpan.FromMinutes(1));
+
+        SessionException refused = await Assert.ThrowsAsync<SessionException>(() =>
+            HeadlessRunner.RunAsync(registry, request, TestContext.Current.CancellationToken)
+        );
+
+        Assert.Equal(SdkRefusal(game), refused.Message);
+    }
+
+    [Fact]
+    public async Task ARegistrysVersionSeamReachesAScratchPrepsGuard()
+    {
+        string game = CSharpGame(importDue: true);
+        using BridgeListener listener = new(NullLogger<BridgeListener>.Instance);
+        using SessionRegistry registry = SeamRegistry(listener);
+
+        SessionException refused = await Assert.ThrowsAsync<SessionException>(() =>
+            registry.PrepareFolderAsync(game, TestContext.Current.CancellationToken)
+        );
+
+        Assert.Equal(SdkRefusal(game), refused.Message);
+    }
+
+    private SessionRegistry SeamRegistry(BridgeListener listener) =>
+        new(listener, NullLogger<GodotSession>.Instance)
+        {
+            GodotVersionOf = _ => "4.8.stable.mono.official",
+            OverrideFolders = new OverrideFolders(_temp.Combine("override-folders.txt"), TextWriter.Null),
+            Dormant = new DormantGames(_ => new ProcessStart(Exists: true, StartTime: null), TextWriter.Null),
+        };
+
+    private string SdkRefusal(string game)
+    {
+        string csproj = Path.Combine(game, "Game.csproj");
+        return $"{csproj} is on Godot.NET.Sdk 4.7.2, and the server's Godot ({_godot}) is 4.8: an import would rewrite the project file "
+            + "for 4.8, so Godot was not started. Point GODOT_PATH at a Godot 4.7 console executable, or change the project's "
+            + "version on purpose by opening it once in the Godot 4.8 editor.";
     }
 
     [Fact]

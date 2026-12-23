@@ -134,6 +134,8 @@ For an agent driving a Godot project through this server: which tool fits a job,
 
   An import that is due while another session's game runs on the folder is refused, not run under the live game: stop those sessions, or pass `options.prepare: "never"` to go on without it. The refusal reads `the project at <dir> needs a Godot import (res://<path> has no .import file), but session(s) <names> are running on it; …`, the bracket only when a missing sidecar is a reason.
 
+  An import that is due is also refused, before any session is asked to stop, when the server's Godot would rewrite the project's `.csproj`: see [the .csproj version check](#the-csproj-version-check).
+
   A headless write is refused while an editor session is open on the folder, since the editor's own copy of a scene and the file would race: `create_scene`, `save_scene`, `delete_nodes`, `attach_script`, `duplicate_node`, `move_node`, `add_node`, `set_node_properties`, `connect_signal`, `disconnect_signal`, `export_mesh_library`, `batch_scene_operations`, `load_sprite` and `stamp_uids`.
 
   The refusal names the session: `the editor session '<name>' is open on <dir>, so headless writes there are refused: they would race the editor's own copy of the scene. Make the change in the editor and save it with editor {action: save}, or stop the editor session with stop_project first; reads stay allowed.`
@@ -235,6 +237,7 @@ For an agent driving a Godot project through this server: which tool fits a job,
   For a 2x capture of a project whose stretch mode is not `canvas_items`, launch at twice its size; a `canvas_items` one uses `take_screenshot`'s `scale`.
 
   `options {quiet, audible, shutOutRealGamepads, mute, session, prepare, preset, record, dropIdle, repickHover, env, userData, projectSettings}`: `mute: true` silences a watched run (`quiet: false`) by muting its Master bus for the whole session, again whenever the game unmutes it, and `restart_project` keeps it. `mute: false` on a quiet run is refused, since a quiet run is silent unless `audible` is true (the refusal points to `audible` and to `quiet: false`).
+- **Prep:** an import that is due can be refused by [the .csproj version check](#the-csproj-version-check); `options.prepare: "never"` runs none.
 - **Edges:** a live session name is refused when you pass it, or when the default name's live holder runs on the same folder; a default name held live by another folder becomes `<name>-2`, `-3`, …; a new name starts a second session alongside.
 
   `options.preset` names a preset from `godot-mcp.json` and fails when the file or preset is missing. By default the machine's real gamepads stay live and feed the same actions as the gamepad tools; `shutOutRealGamepads: true` keeps them out, at the cost of focus-out notifications to the game (a game that pauses on focus loss will).
@@ -302,12 +305,29 @@ For an agent driving a Godot project through this server: which tool fits a job,
   A scratch session is exempt. Two caveats: when `project.godot` sets `application/config/disable_project_settings_override`, Godot reads no `override.cfg`, so neither the bridge nor these settings apply; and a bad raw value is a Godot parse error that stops Godot reading the rest of the file at that line, so only the settings after it are lost (the bridge's lines come first).
 - **Shutdown:** once the server's exit has begun, `run_project`, `restart_project`, `preview_scene` and `run_scratches` are refused with "The godot-mcp server is shutting down; no game can start now.", before any build or import runs.
 
+#### The .csproj version check
+
+Godot's C# editor plugin, which every import and editor open loads, sets the project's `Godot.NET.Sdk` to the editor's own version and saves the `.csproj`, a tracked file. So when the server's Godot is a C# build whose major.minor differs from the project's `Godot.NET.Sdk`, in either direction, the server refuses an import that is due and every `run_editor`, before Godot is started for either.
+
+A different patch version is let through, and so is a project on the same major.minor whose target framework Godot would raise. A launch with nothing to import, `prepare: "never"` included, starts the game as before. `engineArgs` that open the editor are your own request and are not judged.
+
+The file judged is the one Godot opens, `{name}.csproj` beside `project.godot` (`[dotnet] project/assembly_name`, else `application/config/name` made a file name). Its version is read from the `Sdk` attribute, or from the nearest `global.json`'s `msbuild-sdks` when the attribute names `Godot.NET.Sdk` alone. The refusal reads:
+
+`{csproj} is on Godot.NET.Sdk {projectVersion}, and the server's Godot ({godotPath}) is {serverMajorMinor}: {action} would rewrite the project file for {serverMajorMinor}, so Godot was not started. Point GODOT_PATH at a Godot {projectMajorMinor} console executable, or change the project's version on purpose by opening it once in the Godot {serverMajorMinor} editor.`
+
+`{action}` is `an import` or `opening the editor`. A project file that states no `Godot.NET.Sdk` version (no `Sdk` attribute, another Sdk, or no version found) is refused with:
+
+`{csproj} states no Godot.NET.Sdk version, and the server's Godot ({godotPath}) is {serverMajorMinor}: {action} would rewrite the project file for {serverMajorMinor}, so Godot was not started. Set the project's Sdk to Godot.NET.Sdk/{serverMajorMinor}.0, or let Godot rewrite it on purpose by opening it once in the Godot {serverMajorMinor} editor.`
+
+The launch goes ahead unchecked when the project file is not readable XML or cannot be read, or the server's Godot version cannot be read (the last two, and a `global.json` that cannot be read or parsed, warn on the server's stderr). A Godot without the C# module rewrites nothing and is not judged.
+
 ### `run_editor`
 
 - **Does:** opens the project in the Godot editor with the bridge inside it and returns once the editor has finished its first scan and the bridge has connected, with `run_project`'s result shape. `list_sessions` reports `kind: "editor"`.
 - **Use:** `projectPath`; `scene` to open beside the scenes the editor restores (passed as `--scene`); `options {quiet, session, prepare}`. The runtime tools then act on the editor's own windows: `get_ui_elements`, `click`, `hover`, `drag`, `scroll`, `type_text`, `key`, `take_screenshot`, `wait_for`, `inspect_node`, `get_errors`, `get_debug_output`, `run_script` and `call_method`, and the editor's own `editor` and `get_editor_state`.
 
   Quiet (the default) runs the editor on the hidden desktop with the Dummy audio driver, as for a game; `quiet: false` shows it. The C# prep build runs as for `run_project`. The handshake waits up to 60 s of load-adjusted time, since the bridge joins only after the editor's first scan.
+- **Refused on another Godot version:** every `run_editor`, whatever its `prepare`, is refused before any prep when [the .csproj version check](#the-csproj-version-check) says the editor would rewrite the `.csproj`.
 - **Edges:** the server writes nothing into the project: no `override.cfg`, no git exclude. The editor does, as any editor open does: a first open of a repo that has not committed an editor-normalised `project.godot` and `.uid` files changes them.
 
   `run_editor` does not refuse: it reads `git status` before the launch and once the editor is ready, and when the open changed files outside `.godot/` its `warning` says `The editor's open changed files in the project: <paths, the first 10 then "and <n> more">. Commit or revert them before committing other work.` A folder git does not answer for gets no warning.
@@ -549,7 +569,7 @@ For an agent driving a Godot project through this server: which tool fits a job,
 
   A restart cancelled before it stops the old program leaves that program running; one cancelled during the new program's ready wait ends the new program and returns once its process tree is gone, leaving the session stopped.
 - **Use:** after editing code or scenes, to pick up the change without losing the session; `options {prepare}`.
-- **Edges:** the prep runs while the old game still runs, so a failed C# build is an error and leaves the old game running. To change the scene or arguments, `stop_project` then `run_project`. An attached session cannot be restarted, nor can an editor session (`restart_project does not restart an editor session; stop it with stop_project and start it again with run_editor.`).
+- **Edges:** the prep runs while the old game still runs, so a failed C# build, or an import refused by [the .csproj version check](#the-csproj-version-check), is an error and leaves the old game running. To change the scene or arguments, `stop_project` then `run_project`. An attached session cannot be restarted, nor can an editor session (`restart_project does not restart an editor session; stop it with stop_project and start it again with run_editor.`).
 
   The old game is stopped as `stop_project` stops it, with its `warning` when a debugger was attached to it, the killed game or wrapper or a leftover child of a game that quit was still running after the kill wait, or a killed game had no handle to wait on, joined in `stop_project`'s order (debugger, kill wait or leftover children, no handle, window size).
 
@@ -763,6 +783,8 @@ For an agent driving a Godot project through this server: which tool fits a job,
 - **Does:** starts the project quiet on one scene in its own short-lived session, pauses it before the scene's first frame, waits two drawn frames, screenshots it and stops: `{scene, path, width, height, window, viewport, warning?, previewPath?, cameraAdded, prep, errors?}` and the image, `window` and `viewport` as `take_screenshot` gives them, in every response mode.
 - **Use:** after a headless scene edit, to see the result. `projectPath`, `scene` (any file inside the project that a loader of the project reads as a scene, a custom loader's extension included: it is passed as `--scene`; a file Godot cannot load as a scene fails at launch with Godot's own `Failed loading scene` line), `options {resolution, prepare}` (`resolution` as `WIDTHxHEIGHT`, given exactly as `run_project`'s `--resolution` is), `responseMode`, `previewMaxWidth`.
 - **Edges:** the bridge of an editor session (`run_editor`) refuses it: `preview_scene does not run in an editor session.` The quiet and pad settings come from the folder's non-scratch sessions, else its arm, else quiet with live pads, never from a `run_scratches` session. The scene's `_ready` and the project's autoloads still run; when one changes scenes, the result's `scene` says what was shown.
+
+  An import its prep finds due can be refused by [the .csproj version check](#the-csproj-version-check).
 
   A 3D scene with no current camera gets a temporary one framing its visible geometry (`cameraAdded: true`).
 
@@ -1219,7 +1241,7 @@ There is no tool for it: Godot's own debug drawing answers, through tools that e
 
   When it passes with no completion line, call `scratch_status`; `live: false` with `state: running` means the server that played the run is gone, and the run must be started again.
 - **A headless session draws no frames** (a windowed one, `options.windowed`, does): a frame tool (`take_screenshot`, `save_screenshot`, `capture_frames`, a screenshot baseline or comparison, a stepped screenshot) sent to a scratch session gets the headless refusal and does not turn the step red; `get_game_state`, `get_ui_elements` and `run_script` work.
-- **Edges:** the prep runs once for the whole run, so a stale C# assembly is built, and a red build refuses the whole run; `prep` is the block `run_project` reports (`build` and `import` `skipped` with `prepare: never`).
+- **Edges:** the prep runs once for the whole run, so a stale C# assembly is built, and a red build, or a due import refused by [the .csproj version check](#the-csproj-version-check), refuses the whole run; `prep` is the block `run_project` reports (`build` and `import` `skipped` with `prepare: never`).
 
   A scratch session is exempt from the folder's agreement on quiet, `shutOutRealGamepads` and `projectSettings`: the game always runs quiet, real pads live and unmuted, copying nothing from a live session or the arm, and the scene is never refused against the arm or the folder's other sessions.
 
@@ -2395,6 +2417,8 @@ A `warning` is added after any other when the pressed Control was a disabled `Ba
 ## Headless scene editing
 
 These run a headless Godot on the project's files with no game started, beside any live session on the folder. Each carries `prep` in its result when the prep ran a build or an import (`validate` always). The write tools always run the prep, open the scene as the editor does and save it with its uids kept; each edit is all or nothing.
+
+A tool whose prep finds an import due can be refused by [the .csproj version check](#the-csproj-version-check).
 
 The scene edit tools write `.tscn` and `.xscn` only (a `.xscn` needs the project's godot-xaml addon, see "A `.xscn` goes through its addon" under the shared rules); a binary `.scn` can be read but not edited (`is a binary scene; the scene edit tools write .tscn and .xscn only.`). Anywhere a tool takes a `.tscn` it takes a `.xscn`.
 

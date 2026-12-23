@@ -15,7 +15,7 @@ The wire, the command line, `override.cfg`, input injection, the `Logger` class 
 | On 4.8 | Item |
 |---|---|
 | Every C# tool is refused: the helper's loader accepts only GodotSharp 4.7 | GMCP-668 (the helper loader accepts GodotSharp 4.8) |
-| The import a prep runs rewrites a 4.7 game's `.csproj` to 4.8.0 and net10.0 (measured) | GMCP-669 (stop an import from upgrading the .csproj) |
+| The import a prep runs would rewrite a 4.7 game's `.csproj` to 4.8.0 and net10.0 (measured), so the server refuses it | GMCP-669 (stop an import from upgrading the .csproj) |
 | A process the game started outlives the console wrapper, and a stop misses it | GMCP-670 (find the processes a 4.8 game started) |
 | A headless edit of a TabContainer's pages saves another page as the current one | GMCP-673 (headless edits change the current page) |
 | Every editor session reports a known noise line as an error | GMCP-671 (the progress dialog's noise line) |
@@ -29,7 +29,7 @@ The wire, the command line, `override.cfg`, input injection, the `Logger` class 
 Each is an orchestrator decision, open to the owner.
 
 - **Both versions, one build.** The C# helper stays on net8.0 against GodotSharp 4.7.2, because a build against the older version binds to the newer one and not the reverse. GDScript tells the versions apart by `Engine.get_version_info()`, or by whether ClassDB has the property or constant.
-- **Never upgrade a game by driving it.** With a server on 4.8 or later and a project on an older Godot.NET.Sdk minor version, a prep that has to import, and `run_editor`, are refused before Godot starts. The refusal names both versions and the two ways on.
+- **Never upgrade a game by driving it.** When the server's Godot and a project's Godot.NET.Sdk differ in major.minor, in either direction, a prep that has to import, and `run_editor`, are refused before Godot starts for them. The refusal names both versions and the two ways on.
 - **Pan scrolling keeps its meaning.** The `scroll` tool scales its delta on 4.8, so a notch moves what it moves on 4.7. A raw `simulate_input` pan stays as given.
 - **Children are ended and reported** on 4.8 as on 4.7, whether or not the console wrapper has gone.
 - **Citations stay pinned to 4.7.2**, with a "4.8:" note only where the behaviour differs.

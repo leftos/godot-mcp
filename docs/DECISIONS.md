@@ -998,6 +998,10 @@ The user's two Godot projects (opening-hand and delve-the-dungeon, both C#, Godo
 60. **Step shots are kept by naming a folder, not by a keep flag** (GMCP-661, asked by world-of-intrigue; an orchestrator decision, not an owner ruling). `options.capture.folder` is held to the `.tmp` rule of decision 32 when planned, at the run's start and at each write, so a link swapped in between is refused. Nothing prunes it, and a later run replaces files of the same name.
 
     - **Ruled out: a keep flag on the run**, which would leave kept folders under `.godot/` with nothing that ever clears them, and no path the caller chose.
+61. **A Godot that would rewrite a project's `.csproj` is not started** (GMCP-669; an orchestrator decision, not an owner ruling). Driving a game never upgrades it: when the server's mono Godot and the project's `Godot.NET.Sdk` differ in major.minor, a due import and `run_editor` are refused, naming the two ways on.
+    - **The engine fact:** Godot's C# editor plugin, loaded by every import and editor open, sets the project's Sdk whenever it is not exactly the editor's own, and replaces a project file with no Sdk attribute whole (`modules/mono/editor/GodotTools/GodotTools.ProjectEditor/ProjectUtils.cs`, `UpgradeProjectIfNeeded`, the same in 4.7.2 and 4.8). A game start and a headless `--script` run never do it, so they are not judged.
+    - **Both directions:** an older server Godot rewrites a newer project's tracked file as surely as a newer one rewrites an older one.
+    - **Let through:** a different patch version, and a same-minor project whose target framework Godot would raise. `engineArgs` that open the editor are the caller's own request.
 
 ## Wire
 
