@@ -899,6 +899,35 @@ public sealed partial class ItemTargetTests(SharedProbeSession shared) : IAsyncL
     }
 
     [Fact(Timeout = TestTimeoutMs)]
+    public async Task ARightToLeftItemListScrolledAcrossSelectsTheItemClicked()
+    {
+        CancellationToken cancellation = TestContext.Current.CancellationToken;
+        string[] texts = [.. Enumerable.Range(0, 12).Select(index => $"Item {index}")];
+        // 40 px high, so that the list's centre lies on its one row.
+        JsonNode bar = await RunAsync(
+            ItemList("RtlWide", 400, 40, 200, 40, texts)
+                + "list.layout_direction = Control.LAYOUT_DIRECTION_RTL\n\tlist.max_columns = 0\n\tlist.wraparound_items = false\n\t"
+                + "var panel := StyleBoxFlat.new()\n\tpanel.content_margin_left = 4\n\tpanel.content_margin_right = 24\n\t"
+                + "list.add_theme_stylebox_override(\"panel\", panel)\n\t"
+                + Drawn.Replace("return true", "", StringComparison.Ordinal)
+                + "var bar: HScrollBar = list.get_h_scroll_bar()\n\tbar.value = bar.min_value / 2\n\t"
+                + Drawn.Replace("return true", "", StringComparison.Ordinal)
+                + "return [bar.min_value, bar.value, list.get_item_at_position(list.size / 2, true)]",
+            cancellation
+        );
+        // Such a list's bar runs from minus the overflow to 0 (scene/gui/item_list.cpp L1925-1927 in 4.7.2).
+        Assert.True(bar[0]!.GetValue<double>() < 0, bar.ToJsonString());
+        Assert.True(bar[1]!.GetValue<double>() < 0, bar.ToJsonString());
+        int drawn = bar[2]!.GetValue<int>();
+        Assert.InRange(drawn, 0, texts.Length - 1);
+
+        JsonNode clicked = await ClickAsync(new InputTarget("RtlWide", Item: new InputItem(Text: texts[drawn])), cancellation);
+
+        Assert.Equal(drawn, await ReadIntAsync("return int(scene_tree.root.get_node(\"RtlWide\").get_meta(\"selected\"))", cancellation));
+        AssertAimed(clicked["aimedAt"]!, "/root/RtlWide", "ItemList", drawn, texts[drawn]);
+    }
+
+    [Fact(Timeout = TestTimeoutMs)]
     public async Task ADeepTreeItemWithChildrenInANarrowColumnIsSelectedNotFolded()
     {
         CancellationToken cancellation = TestContext.Current.CancellationToken;

@@ -198,8 +198,14 @@ func test_off_viewport_refuses_a_point_outside_the_root_viewport_naming_the_item
 
 
 func test_mirror_axis_is_the_one_get_item_at_position_mirrors_about() -> void:
-	assert_eq(_items.mirror_axis(240.0, 4.0, 8.0, 0.0), 240.0, "margins 4 and 4, no scroll")
-	assert_eq(_items.mirror_axis(240.0, 4.0, 8.0, 10.0), 220.0, "scrolled 10")
+	assert_eq(_items.mirror_axis(240.0, 4.0, 8.0, 0.0, false), 240.0, "margins 4 and 4, no scroll")
+	assert_eq(_items.mirror_axis(240.0, 4.0, 8.0, 10.0, false), 220.0, "scrolled 10")
+	assert_eq(_items.mirror_axis(240.0, 4.0, 24.0, 10.0, false), 204.0, "margins 4 and 20")
+	assert_eq(_items.mirror_axis(240.0, 4.0, 24.0, -10.0, false), 244.0, "scrolled -10")
+	assert_eq(_items.mirror_axis(240.0, 4.0, 8.0, 0.0, true), 240.0, "4.8: no scroll")
+	assert_eq(_items.mirror_axis(240.0, 4.0, 8.0, 10.0, true), 230.0, "4.8: scrolled 10")
+	assert_eq(_items.mirror_axis(240.0, 4.0, 24.0, 10.0, true), 230.0, "4.8: margins 4 and 20")
+	assert_eq(_items.mirror_axis(240.0, 4.0, 24.0, -10.0, true), 250.0, "4.8: scrolled -10")
 
 
 func test_span_centre_skips_the_fold_indent_on_the_reading_side() -> void:

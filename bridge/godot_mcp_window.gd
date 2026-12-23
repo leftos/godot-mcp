@@ -11,12 +11,18 @@ const QUIET_MAX_FPS := 60
 const PARK_POSITION := Vector2i(-9999, -9999)
 ## The setting a quiet session's override.cfg sets to create the window unfocusable.
 const NO_FOCUS_SETTING := "display/window/size/no_focus"
+## The root Window's property that lets ui_toggle_fullscreen (Alt+Enter) make it fullscreen, new
+## in 4.8 (scene/main/window.cpp L2088-2095); read and set by name, since 4.7 has none.
+const FULLSCREEN_SHORTCUT := "fullscreen_shortcut_enabled"
 
 ## Whether park_window moved the window and restore_window has not given it back since.
 static var parked: bool = false
 ## The vsync mode the window had before park_window turned it off, -1 when park_window saved none:
 ## restore_window puts it back, leaving the mode alone when it is -1.
 static var vsync_before: int = -1
+## Whether the root Window's own fullscreen shortcut was on (1 or 0) before park_window turned it
+## off, -1 when park_window saved none: restore_window puts it back, as it does vsync_before.
+static var shortcut_before: int = -1
 ## The GODOT_MCP_* values an editor session's host read and removed from the environment, read
 ## in its place; empty in a game, which reads the environment.
 static var variables: Dictionary = {}
@@ -51,17 +57,41 @@ static func apply_window_size(root: Window) -> void:
 ## turns embed_subwindows off) opens where the game asked, at its offset from the root window.
 ## A hidden window has nothing to tear, so its vsync mode is saved and turned off too: a screen
 ## asleep through idle blocks a vsync'd present, and the frame-rate cap then paces the run.
+## A window parked off-screen loses its fullscreen shortcut, which would cover the user's screen;
+## on the hidden desktop no window reaches the user, so there the shortcut stays the game's.
 static func park_window() -> void:
 	var already_parked: bool = parked
 	DisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_MOUSE_PASSTHROUGH, true)
 	var on_hidden_desktop: bool = variable("GODOT_MCP_HIDDEN_DESKTOP") == "1"
 	DisplayServer.window_set_position(Vector2i.ZERO if on_hidden_desktop else PARK_POSITION)
 	parked = true
+	if not on_hidden_desktop:
+		_turn_off_fullscreen_shortcut(already_parked)
 	if DisplayServer.get_name() != "headless":
 		vsync_before = vsync_to_save(
 			already_parked, DisplayServer.window_get_vsync_mode(), vsync_before
 		)
 		DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
+
+
+## Saves the root Window's fullscreen shortcut, by vsync_to_save's rule, and turns it off; nothing
+## on an engine without one.
+static func _turn_off_fullscreen_shortcut(already_parked: bool) -> void:
+	var root: Window = (Engine.get_main_loop() as SceneTree).root
+	if not FULLSCREEN_SHORTCUT in root:
+		return
+	shortcut_before = vsync_to_save(
+		already_parked, int(root.get(FULLSCREEN_SHORTCUT)), shortcut_before
+	)
+	root.set(FULLSCREEN_SHORTCUT, false)
+
+
+## Puts back the fullscreen shortcut a park saved, once.
+static func _give_back_fullscreen_shortcut() -> void:
+	if shortcut_before >= 0:
+		var root: Window = (Engine.get_main_loop() as SceneTree).root
+		root.set(FULLSCREEN_SHORTCUT, shortcut_before == 1)
+	shortcut_before = -1
 
 
 ## The vsync mode a park saves: the mode the window has on a first park, and the one an earlier park
@@ -100,15 +130,16 @@ static func parked_by_override() -> bool:
 
 
 ## Gives back a window park_window moved (nothing when it is not parked): click-through off, the
-## vsync mode it had before it was parked, focusable again when the override created it
-## unfocusable, and centred on its screen. The saved mode is read and cleared first, so a headless
-## run clears it too; only a windowed run is given the mode back.
+## vsync mode and the fullscreen shortcut it had before it was parked, focusable again when the
+## override created it unfocusable, and centred on its screen. The saved mode is read and cleared
+## first, so a headless run clears it too; only a windowed run is given the mode back.
 static func restore_window() -> void:
 	if not parked:
 		return
 	parked = false
 	var vsync: int = vsync_before
 	vsync_before = -1
+	_give_back_fullscreen_shortcut()
 	if DisplayServer.get_name() == "headless":
 		return
 	DisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_MOUSE_PASSTHROUGH, false)

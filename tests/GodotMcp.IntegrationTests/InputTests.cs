@@ -26,8 +26,9 @@ public sealed class InputTests(SharedProbeSession shared) : IAsyncLifetime, ICla
     private static readonly InputTarget DropTarget = new("DropTarget");
 
     // Inside ScrollBox, a ScrollContainer spanning (570, 110) to (630, 290) around a 200 x 600 ScrollContent (filter Pass),
-    // clear of its scroll bars. A wheel notch or a pan delta of 1 moves it an eighth of its page
-    // (scene/gui/scroll_container.cpp L190-226, L311-320 in 4.7.2).
+    // clear of its scroll bars. A wheel notch moves it an eighth of its page, and a scroll's pan notch of factor 1 twice that,
+    // since Input dispatches every gesture event twice (scene/gui/scroll_container.cpp L190-226, L311-320 and
+    // core/input/input.cpp L995-1003, L1045-1049 in 4.7.2).
     private static readonly InputTarget ScrollPoint = new(null, 590, 190);
 
     // The engine's own pointer: the root viewport's, and a Node2D's global one, which applies the canvas transform.
@@ -827,10 +828,70 @@ public sealed class InputTests(SharedProbeSession shared) : IAsyncLifetime, ICla
         CancellationToken cancellation = TestContext.Current.CancellationToken;
 
         await _tools.ScrollAsync(ScrollPoint, "right", 2, new ScrollOptions(Via: "pan"), cancellationToken: cancellation);
-        (double Vertical, double Horizontal) scrolled = await ReadScrollAsync();
+        JsonNode scroll = await RunAsync(
+            "var box: ScrollContainer = scene_tree.root.get_node(\"Main/ScrollBox\")\n\t"
+                + "var across: HScrollBar = box.get_h_scroll_bar()\n\t"
+                + "return [box.get_v_scroll_bar().value, across.value, across.page]"
+        );
 
-        Assert.True(scrolled.Horizontal > 0, $"two pan notches right left ScrollBox at {scrolled}");
-        Assert.Equal(0, scrolled.Vertical);
+        // Two notches, each delivered twice, since Input dispatches every gesture event twice (core/input/input.cpp L995-1003,
+        // L1045-1049 in 4.7.2, L1078-1086, L1128-1132 in 4.8); each delivery moves an eighth of the page.
+        double expected = 2 * 2 * scroll[2]!.GetValue<double>() / 8;
+        Assert.InRange(scroll[1]!.GetValue<double>(), expected - 1, expected + 1);
+        Assert.Equal(0, scroll[0]!.GetValue<double>());
+    }
+
+    [Fact(Timeout = TestTimeoutMs)]
+    public async Task ScrollViaPanMovesAnItemListInASubViewport()
+    {
+        CancellationToken cancellation = TestContext.Current.CancellationToken;
+        await RunAsync(
+            "var box := SubViewportContainer.new()\n\tbox.name = \"PanPort\"\n\tbox.position = Vector2(300, 20)\n\t"
+                + "box.size = Vector2(200, 160)\n\tbox.stretch = true\n\tscene_tree.root.add_child(box)\n\t"
+                + "var port := SubViewport.new()\n\tport.name = \"Port\"\n\tbox.add_child(port)\n\t"
+                + "var list := ItemList.new()\n\tlist.name = \"Rows\"\n\tlist.size = Vector2(200, 160)\n\t"
+                + "for index in 200:\n\t\tlist.add_item(\"Row %d\" % index)\n\tport.add_child(list)\n\t"
+                + "await scene_tree.process_frame\n\tawait scene_tree.process_frame\n\treturn true"
+        );
+
+        await _tools.ScrollAsync(new InputTarget(null, 350, 80), "down", 1, new ScrollOptions(Via: "pan"), cancellationToken: cancellation);
+        JsonNode bar = await RunAsync(
+            "var bar: VScrollBar = scene_tree.root.get_node(\"PanPort/Port/Rows\").get_v_scroll_bar()\n\treturn [bar.value, bar.page]"
+        );
+
+        // One notch, delivered twice: an eighth of the list's page each.
+        double expected = 2 * bar[1]!.GetValue<double>() / 8;
+        Assert.True(expected > 0, bar.ToJsonString());
+        Assert.InRange(bar[0]!.GetValue<double>(), expected - 0.01, expected + 0.01);
+    }
+
+    [Fact(Timeout = TestTimeoutMs)]
+    public async Task ScrollViaPanMovesAListThatComesUnderThePointByItsOwnPage()
+    {
+        CancellationToken cancellation = TestContext.Current.CancellationToken;
+
+        // A 160 px high ScrollContainer over a 110 px spacer and a 400 px list. Its first two notches move it 40 px each, which
+        // brings the list under the point 40 px down; the list accepts no pan, so both then move, the list staying there.
+        await RunAsync(
+            "var outer := ScrollContainer.new()\n\touter.name = \"PanOuter\"\n\touter.position = Vector2(300, 20)\n\t"
+                + "outer.size = Vector2(200, 160)\n\tvar column := VBoxContainer.new()\n\t"
+                + "column.add_theme_constant_override(\"separation\", 0)\n\touter.add_child(column)\n\t"
+                + "var spacer := ColorRect.new()\n\tspacer.custom_minimum_size = Vector2(150, 110)\n\tcolumn.add_child(spacer)\n\t"
+                + "var list := ItemList.new()\n\tlist.name = \"Rows\"\n\tlist.custom_minimum_size = Vector2(150, 400)\n\t"
+                + "for index in 200:\n\t\tlist.add_item(\"Row %d\" % index)\n\tcolumn.add_child(list)\n\t"
+                + "scene_tree.root.add_child(outer)\n\tscene_tree.set_meta(\"pan_list\", list)\n\t"
+                + "await scene_tree.process_frame\n\tawait scene_tree.process_frame\n\treturn true"
+        );
+
+        await _tools.ScrollAsync(new InputTarget(null, 370, 60), "down", 5, new ScrollOptions(Via: "pan"), cancellationToken: cancellation);
+        JsonNode bar = await RunAsync(
+            "var bar: VScrollBar = scene_tree.get_meta(\"pan_list\").get_v_scroll_bar()\n\t"
+                + "scene_tree.remove_meta(\"pan_list\")\n\treturn [bar.value, bar.page]"
+        );
+
+        // The last three notches, delivered twice each: six steps of an eighth of the list's own page.
+        double steps = bar[0]!.GetValue<double>() / (bar[1]!.GetValue<double>() / 8);
+        Assert.InRange(steps, 5.99, 6.01);
     }
 
     [Fact(Timeout = TestTimeoutMs)]

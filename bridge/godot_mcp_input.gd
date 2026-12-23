@@ -19,6 +19,8 @@ const POPUPS_SCRIPT := "godot_mcp_popup_targets.gd"
 const HOVER_SCRIPT := "godot_mcp_hover.gd"
 ## The fired-signal listener (godot_mcp_fired.gd beside this script), this node's child.
 const FIRED_SCRIPT := "godot_mcp_fired.gd"
+## The delta of a scroll's pan notch: static functions.
+const Pan := preload("godot_mcp_pan.gd")
 ## The gestures whose result says which Controls they hit, from _hits.
 const HIT_GESTURES := ["click", "drag", "mouse_button", "hover", "scroll"]
 ## The gestures whose result lists the signals they set off on their hit chains (fired).
@@ -44,7 +46,8 @@ const WHEEL_BUTTONS := {
 }
 ## A scroll direction's pan gesture delta for factor 1, in ScrollContainer's sense: a positive
 ## delta scrolls down or right (scene/gui/scroll_container.cpp L311-320 in 4.7.2), as
-## WHEEL_BUTTONS' wheel_down and wheel_right do (L200-226).
+## WHEEL_BUTTONS' wheel_down and wheel_right do (L200-226). 4.8 reads it as pixels, so there
+## godot_mcp_pan.gd scales it.
 const SCROLL_DIRECTIONS := {
 	"up": Vector2(0, -1),
 	"down": Vector2(0, 1),
@@ -136,12 +139,7 @@ func _repick() -> void:
 	_hover.drop_rearmed_tooltip()
 	if not _take_repick() or _hover.tooltip_covers_pointer():
 		return
-	var point: Vector2 = to_viewport(bridge._pointer)
-	var motion := InputEventMouseMotion.new()
-	motion.device = DEVICE_ID_INTERNAL
-	motion.position = point
-	motion.global_position = get_viewport().get_global_canvas_transform().affine_inverse() * point
-	get_viewport().push_input(motion, true)
+	_hover.repick()
 
 
 ## A GUI drop or cancel notifies every node under the root, then re-picks at the OS cursor
@@ -170,9 +168,8 @@ func _take_repick() -> bool:
 	return due
 
 
-## Creates the target resolver (godot_mcp_targets.gd), the popup item player
-## (godot_mcp_popup_targets.gd), the tooltip reader (godot_mcp_hover.gd) and the fired-signal
-## listener (godot_mcp_fired.gd) as this node's children, loaded from the folder this script
+## Creates the target resolver, the popup item player, the tooltip reader and the fired-signal
+## listener (the _SCRIPT constants) as this node's children, loaded from the folder this script
 ## itself lives in, so the bridge script gains no line.
 func _create_targets() -> void:
 	var dir: String = (get_script() as Script).resource_path.get_base_dir()
@@ -613,7 +610,7 @@ func _mouse_button_refusal(params: Dictionary) -> String:
 ## dismisses tooltips, then aims, hit-tested, and records the Control under the point as
 ## scrolledOn. Then plays params.notches notches one frame apart, and a frame after the last:
 ## each a wheel notch (send_notch) or, with via pan, one pan gesture whose delta is the
-## direction times params.factor.
+## direction times params.factor, scaled anew for each notch (Pan.notch_delta).
 func _play_scroll(params: Dictionary) -> String:
 	var refusal: String = _scroll_refusal(params)
 	if not refusal.is_empty():
@@ -633,7 +630,7 @@ func _play_scroll(params: Dictionary) -> String:
 		if notch > 0:
 			await get_tree().process_frame
 		if pan:
-			send_pan(window_point, unit * factor)
+			send_pan(window_point, Pan.notch_delta(_hover, point, unit * factor, notch))
 		else:
 			send_notch(window_point, wheel, factor)
 	await get_tree().process_frame

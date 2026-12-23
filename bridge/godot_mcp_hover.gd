@@ -635,6 +635,19 @@ func tooltip_covers_pointer() -> bool:
 	return false
 
 
+## Has the GUI pick the Control under the injected pointer again, by an internal motion there that
+## moves nothing (see the input player's _repick); held buttons stay in its button_mask.
+func repick() -> void:
+	var viewport: Viewport = get_viewport()
+	var point: Vector2 = gestures.to_viewport(gestures.bridge._pointer)
+	var motion := InputEventMouseMotion.new()
+	motion.device = gestures.DEVICE_ID_INTERNAL
+	motion.button_mask = gestures.bridge._held_mask
+	motion.position = point
+	motion.global_position = viewport.get_global_canvas_transform().affine_inverse() * point
+	viewport.push_input(motion, true)
+
+
 ## The Control under a viewport point as {path, class}, or null over none, read right after a
 ## mouse event there.
 func control_under(point: Vector2) -> Variant:

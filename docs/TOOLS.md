@@ -394,7 +394,7 @@ For an agent driving a Godot project through this server: which tool fits a job,
 
   Joins of different dormant games wait at once, beside each other and beside a plain attach; a second join of the same pid is refused naming the session that waits for it. A game started before `arm_project`, or on a folder not armed, has no bridge and never attaches: relaunch it while the folder is armed.
 
-  `quiet: true` creates the window unfocused, then parks it off-screen and caps it at 60 fps, but only a launcher can put a game on the hidden desktop, so it shows on the primary screen for a moment at start (longer when a breakpoint holds it before the bridge's `_ready`); a joined dormant game is parked at the join. A quiet attach shares a folder only with quiet sessions.
+  `quiet: true` creates the window unfocused, then parks it off-screen and caps it at 60 fps, but only a launcher can put a game on the hidden desktop, so it shows on the primary screen for a moment at start (longer when a breakpoint holds it before the bridge's `_ready`); a joined dormant game is parked at the join. On Godot 4.8 a window parked off-screen ignores the engine's Alt+Enter fullscreen shortcut until it is given back. A quiet attach shares a folder only with quiet sessions.
 
   On a folder this server armed, `quiet` and `shutOutRealGamepads` left out take the arm's values, and a value that differs from the arm is refused. An attached session has no captured output (`get_debug_output` refuses it), and cannot be restarted; `detach_project` ends it leaving the game running, `stop_project` ends it and quits the game. The error feed starts at the attach: errors a dormant game raised before it are not reported.
 
@@ -1489,7 +1489,9 @@ A `warning` is added after any other when the pressed Control was a disabled `Ba
 
   A wheel notch is a press and a release of the wheel button in the same frame, both carrying `factor`, as Godot's Windows display server sends one (4.7.2 `display_server_windows.cpp` L6472-6499, L6577-6585); the wheel never joins `heldButtonMask`. Returns `{pointer, heldButtonMask, scrolledOn}`: the Control under the point (`{path, class}`, null over none).
 - **Use:** scrolling a `ScrollContainer`, a long `ItemList` or log, or a game's wheel zoom. `options {factor, via}`: `factor` more than 0 and at most 10 (default 1, one standard wheel notch); `via` `wheel` (default) or `pan`, which sends each notch as one `InputEventPanGesture` whose delta is the direction times `factor` (down and right positive), as a trackpad does.
-- **Edges:** a `ScrollContainer` moves an eighth of its page per notch times `factor`, or per pan delta of 1 (4.7.2 `scroll_container.cpp` L185-230, L311-320). A child with mouse filter Stop swallows wheel events unless its `force_pass_scroll_events` is on (4.7.2 `viewport.cpp` L1763), so `scrolledOn` may name that child while nothing scrolls; a pan gesture goes to the Control under the point whatever its filter.
+- **Edges:** a `ScrollContainer` moves an eighth of its page per wheel notch times `factor`, and a quarter per pan notch times `factor`, because Godot delivers every gesture event twice (4.7.2 `scroll_container.cpp` L185-230, L311-320; `input.cpp` L995-1003, L1045-1049). A child with mouse filter Stop swallows wheel events unless its `force_pass_scroll_events` is on (4.7.2 `viewport.cpp` L1763), so `scrolledOn` may name that child while nothing scrolls; a pan gesture goes to the Control under the point whatever its filter.
+
+  Godot 4.8 reads a pan's delta as pixels, so there `scroll` scales each pan notch to move a `ScrollContainer`, `ItemList`, `Tree`, `RichTextLabel` or `TextEdit` as far as 4.7 does. `simulate_input`'s raw `pan_gesture` is sent as given on both: on 4.8 a `delta_y` of 1 is one pixel per delivery.
 
 ### `simulate_action`
 

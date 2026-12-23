@@ -556,8 +556,14 @@ static func _trimmed(rect: Rect2, bar: Rect2) -> Rect2:
 ## The x an ItemList's right-to-left layout mirrors a point's x about: get_item_at_position turns
 ## a local x into width + 2 * offset_x - 2 * h_scroll - margins - x before its search (the panel's
 ## offset taken off and the scroll added first; scene/gui/item_list.cpp L2003-2011 in 4.7.2), so
-## a drawn rect is the mirror of its get_item_rect about this.
-static func mirror_axis(width: float, offset_x: float, margins: float, h_scroll: float) -> float:
+## a drawn rect is the mirror of its get_item_rect about this. 4.8 mirrors the raw x, into
+## width - x - h_scroll - the left margin (L2073-2081), which get_item_rect adds back as the
+## panel's offset (L342-352): the axis is width - h_scroll there.
+static func mirror_axis(
+	width: float, offset_x: float, margins: float, h_scroll: float, on_4_8: bool
+) -> float:
+	if on_4_8:
+		return width - h_scroll
 	return width + 2.0 * offset_x - 2.0 * h_scroll - margins
 
 
@@ -617,7 +623,8 @@ static func _flat_rect(drawer: Control, index: int) -> Rect2:
 		return rect
 	var panel: StyleBox = items.get_theme_stylebox(&"panel")
 	var margins: float = panel.get_margin(SIDE_LEFT) + panel.get_margin(SIDE_RIGHT)
-	var axis: float = mirror_axis(items.size.x, panel.get_offset().x, margins, h_scroll)
+	var on_4_8: bool = Engine.get_version_info().hex >= 0x040800
+	var axis: float = mirror_axis(items.size.x, panel.get_offset().x, margins, h_scroll, on_4_8)
 	rect.position.x = axis - rect.end.x
 	return rect
 
