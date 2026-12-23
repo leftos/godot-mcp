@@ -15,6 +15,10 @@ public sealed class ProjectImportTests : IDisposable
 
     private const string LevelScene = "[gd_scene load_steps=2 format=3 uid=\"uid://dlevel\"]\n\n[node name=\"Level\" type=\"Node\"]\n";
 
+    private const string TextValue48 =
+        "Object(InputEventKey,\n\"resource_name\": \"first\n[node name=\\\"Fake\\\"]\n"
+        + "window/size/viewport_width=1\nlast\",\n\"script\": null\n)";
+
     private readonly TempDirectory _temp = new();
 
     public void Dispose() => _temp.Dispose();
@@ -251,6 +255,15 @@ public sealed class ProjectImportTests : IDisposable
         File.AppendAllText(Path.Combine(game, "project.godot"), $"\n[filesystem]\n\n{setting}\n");
 
         Assert.Equal(enabled, PrepScan.BlenderEnabled(game));
+    }
+
+    [Fact]
+    public void BlenderImportIsOffAfterAMultiLineValue()
+    {
+        string game = ProjectPrepFixtures.CreateGame(_temp, null);
+        File.AppendAllText(Path.Combine(game, "project.godot"), $"\n[filesystem]\n\nprobe/obj={TextValue48}\nimport/blender/enabled=false\n");
+
+        Assert.False(PrepScan.BlenderEnabled(game));
     }
 
     [Fact]
@@ -562,6 +575,22 @@ public sealed class ProjectImportTests : IDisposable
         ProjectPrepFixtures.WriteFile(Path.Combine(game, "icon.png.import"), IconSidecar(importer, extra), ProjectPrepFixtures.Built);
 
         Assert.False(PrepAssertions.IsImportNeeded(game));
+    }
+
+    [Fact]
+    public void ImportNeededWhenASidecarStringHoldsAValidFalseLine()
+    {
+        string game = ImportedIcon();
+        ProjectPrepFixtures.WriteFile(
+            Path.Combine(game, "icon.png.import"),
+            "[remap]\n\nimporter=\"texture\"\ntype=\"CompressedTexture2D\"\npath=\"res://.godot/imported/icon.png-0123.ctex\"\n\n"
+                + "[deps]\n\nsource_file=\"res://icon.png\"\ndest_files=[\"res://.godot/imported/icon.png-0123.ctex\"]\n\n"
+                + "[params]\n\nnote=\"a\nvalid=false\nb\"\n",
+            ProjectPrepFixtures.Built
+        );
+        ProjectPrepFixtures.WriteFile(Path.Combine(game, "icon.png"), "jpg", ProjectPrepFixtures.Later);
+
+        Assert.True(PrepAssertions.IsImportNeeded(game));
     }
 
     [Fact]

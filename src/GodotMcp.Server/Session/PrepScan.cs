@@ -948,19 +948,22 @@ internal static partial class PrepScan
             .Select(line => line["source_md5=".Length..].Trim().Trim('"'))
             .FirstOrDefault(text => text.Length > 0);
 
-    /// <summary>A sidecar's <c>importer</c> (unquoted) and whether it marks itself <c>valid=false</c>.</summary>
+    /// <summary>
+    /// A sidecar's <c>importer</c> (unquoted; the last when set twice) and whether any <c>valid</c> setting holds
+    /// <c>false</c>, read by <see cref="GodotConfigText.Read"/> so a string holding a <c>valid=false</c> line is no such
+    /// setting.
+    /// </summary>
     private static (string? Importer, bool Invalid) SidecarState(string sidecar)
     {
         string? importer = null;
         bool invalid = false;
-        foreach (string raw in File.ReadLines(sidecar))
+        foreach (ConfigEntry entry in GodotConfigText.Read(File.ReadLines(sidecar)))
         {
-            string line = raw.Trim();
-            if (line.StartsWith("importer=", StringComparison.Ordinal))
+            if (entry.Key == "importer")
             {
-                importer = line["importer=".Length..].Trim().Trim('"');
+                importer = entry.Value.Trim('"');
             }
-            else if (line is "valid=false")
+            else if (entry.Key == "valid" && entry.Value == "false")
             {
                 invalid = true;
             }
@@ -1076,22 +1079,16 @@ internal static partial class PrepScan
 
     /// <summary>
     /// A project.godot setting's text after its <c>=</c>, trimmed and otherwise as written, from the <paramref name="section"/>
-    /// header (with its brackets) and the <paramref name="key"/> under it, spaces around the <c>=</c> allowed; null when absent.
+    /// header (with its brackets) and the <paramref name="key"/> under it, spaces around the <c>=</c> allowed, a value
+    /// spanning lines given whole (<see cref="GodotConfigText.Read"/>); null when absent.
     /// </summary>
     private static string? RawSetting(string projectFile, string section, string key)
     {
-        string current = string.Empty;
-        foreach (string raw in File.ReadLines(projectFile))
+        foreach (ConfigEntry entry in GodotConfigText.Read(File.ReadLines(projectFile)))
         {
-            string line = raw.Trim();
-            int equals = line.IndexOf('=', StringComparison.Ordinal);
-            if (line.StartsWith('['))
+            if (entry.Section == section && entry.Key == key)
             {
-                current = line;
-            }
-            else if (current == section && equals > 0 && line[..equals].TrimEnd() == key)
-            {
-                return line[(equals + 1)..].Trim();
+                return entry.Value;
             }
         }
 

@@ -15,6 +15,10 @@ public sealed class ProjectPrepChecksTests : IDisposable
     private const string GlobalLoaderSource = "[GlobalClass, Tool]\npublic partial class Loader : ResourceFormatLoader { }\n";
     private const string GlobalLoaderCache = "list=[{\n\"class\": &\"Loader\"\n}]\n";
 
+    private const string TextValue48 =
+        "Object(InputEventKey,\n\"resource_name\": \"first\n[node name=\\\"Fake\\\"]\n"
+        + "window/size/viewport_width=1\nlast\",\n\"script\": null\n)";
+
     private readonly TempDirectory _temp = new();
 
     public void Dispose() => _temp.Dispose();
@@ -214,6 +218,15 @@ public sealed class ProjectPrepChecksTests : IDisposable
         Assert.Equal(CsprojKind.Found, lookup.Kind);
         Assert.Equal(Path.Combine(game, "Named.csproj"), lookup.ProjectFile);
         Assert.Equal("Named", lookup.AssemblyName);
+    }
+
+    [Fact]
+    public void ATagLikeLineInsideAStringHidesNoAssemblyName()
+    {
+        string game = ProjectPrepFixtures.CreateGame(_temp, null, "Named.csproj", "Other.csproj");
+        File.AppendAllText(Path.Combine(game, "project.godot"), $"\n[dotnet]\n\nprobe/obj={TextValue48}\nproject/assembly_name=\"Named\"\n");
+
+        Assert.Equal("Named", PrepScan.FindCsproj(game).AssemblyName);
     }
 
     [Fact]

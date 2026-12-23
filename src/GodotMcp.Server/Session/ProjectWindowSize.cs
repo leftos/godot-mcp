@@ -74,27 +74,19 @@ internal static class ProjectWindowSize
     }
 
     /// <summary>
-    /// Every <c>key=value</c> line of one <c>[section]</c> of a settings text's <paramref name="lines"/> in order, each value's
-    /// text as written: project.godot's, or a run's projectSettings block (<see cref="ProjectSettingsText.Block"/>), whose
-    /// marker line holds no '=' and is passed over.
+    /// Every <c>key=value</c> of one <c>[section]</c> of a settings text's <paramref name="lines"/> in order, each value's
+    /// text as written, a value spanning lines given whole (<see cref="GodotConfigText.Read"/>): project.godot's, or a run's
+    /// projectSettings block (<see cref="ProjectSettingsText.Block"/>), whose marker line holds no '=' and is passed over.
     /// </summary>
     internal static IReadOnlyList<KeyValuePair<string, string>> ReadSectionRaw(IEnumerable<string> lines, string section)
     {
+        string header = $"[{section}]";
         List<KeyValuePair<string, string>> values = [];
-        bool inSection = false;
-        foreach (string raw in lines)
+        foreach (ConfigEntry entry in GodotConfigText.Read(lines))
         {
-            string line = raw.Trim();
-            if (line.StartsWith('['))
+            if (entry.Section == header)
             {
-                inSection = line == $"[{section}]";
-                continue;
-            }
-
-            int equals = line.IndexOf('=');
-            if (inSection && equals > 0)
-            {
-                values.Add(new(line[..equals].Trim(), line[(equals + 1)..].Trim()));
+                values.Add(new(entry.Key, entry.Value));
             }
         }
 

@@ -166,6 +166,17 @@ public sealed class ScratchUserDataTests : IDisposable
     }
 
     [Fact]
+    public void ADescriptionOverSeveralLinesHidesNoCustomUserDir()
+    {
+        string project = ProjectWith(
+            "[application]\n\nconfig/name=\"Desc Game\"\nconfig/description=\"A game.\n[b]Bold[/b] claim\nend\"\n"
+                + "config/use_custom_user_dir=true\nconfig/custom_user_dir_name=\"Custom676\"\n"
+        );
+
+        Assert.Equal($"{GodotRoot}/Custom676", ScratchUserData.UserDataDir(project, Root, NoSettings, recording: false));
+    }
+
+    [Fact]
     public void AMissingNameIsTheUnnamedProjectFolder()
     {
         string project = ProjectWith("[display]\n\nwindow/size/viewport_width=640\n");

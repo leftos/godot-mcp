@@ -9,6 +9,10 @@ public sealed class OverrideFileTests : IDisposable
 {
     private const string UserOverride = "[application]\nconfig/name=\"Mine\"\n";
 
+    private const string TextValue48 =
+        "Object(InputEventKey,\n\"resource_name\": \"first\n[node name=\\\"Fake\\\"]\n"
+        + "window/size/viewport_width=1\nlast\",\n\"script\": null\n)";
+
     /// <summary>An owner that has exited: this process's id with a start time it never had.</summary>
     private static readonly OverrideOwner Dead = new(Environment.ProcessId, OverrideOwner.Current.StartTicks - 1);
 
@@ -111,6 +115,17 @@ public sealed class OverrideFileTests : IDisposable
             ["", $"{OverrideFile.IgnoreJoypadOnUnfocusedSetting}={flag}", $"{OverrideFile.IgnoreJoypadOnUnfocusedSetting}.windows={flag}"],
             lines[(section + 1)..]
         );
+    }
+
+    [Fact]
+    public void WriteCarriesTheProjectsPadFlagVariantAfterAMultiLineValue()
+    {
+        string project = ProjectGodot($"[input_devices]\n\nprobe/obj={TextValue48}\n{OverrideFile.IgnoreJoypadOnUnfocusedSetting}.windows=false\n");
+
+        OverrideFile.Write(project, _project.Combine("bridge.gd"), false, quiet: false, unfocused: false, projectSettings: "");
+
+        string[] lines = File.ReadAllLines(OverrideFile.PathIn(project));
+        Assert.Contains($"{OverrideFile.IgnoreJoypadOnUnfocusedSetting}.windows=false", lines);
     }
 
     [Fact]
