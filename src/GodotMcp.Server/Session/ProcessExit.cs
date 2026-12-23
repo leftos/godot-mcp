@@ -28,9 +28,37 @@ internal static class ProcessExit
     /// wait and disposes them after it.
     /// </summary>
     /// <returns>The pids of the processes still not gone when the deadline expired; empty when all are gone.</returns>
-    public static async Task<IReadOnlyList<int>> WaitUntilGoneAsync(
+    public static Task<IReadOnlyList<int>> WaitUntilGoneAsync(IReadOnlyList<(int Pid, SafeProcessHandle Handle)> processes, LoadDeadline deadline) =>
+        StillRunningAfterAsync(processes, gone => GoneOrExpiredAsync(gone, deadline));
+
+    /// <summary>
+    /// Waits, as <see cref="WaitUntilGoneAsync(IReadOnlyList{ValueTuple{int, SafeProcessHandle}}, LoadDeadline)"/> does, until
+    /// every process is gone or <paramref name="ended"/> completes, whichever way it does.
+    /// </summary>
+    /// <returns>The pids of the processes still not gone when <paramref name="ended"/> completed; empty when all are gone.</returns>
+    public static Task<IReadOnlyList<int>> WaitUntilGoneAsync(IReadOnlyList<(int Pid, SafeProcessHandle Handle)> processes, Task ended) =>
+        StillRunningAfterAsync(processes, gone => Task.WhenAny(gone, ended));
+
+    /// <summary>Waits for <paramref name="gone"/>, or for <paramref name="deadline"/> to expire.</summary>
+    private static async Task GoneOrExpiredAsync(Task gone, LoadDeadline deadline)
+    {
+        try
+        {
+            await gone.WaitAsync(deadline.Token);
+        }
+        catch (OperationCanceledException) when (deadline.Expired)
+        {
+            // The deadline ended the wait; the caller reports the processes not yet signalled.
+        }
+    }
+
+    /// <summary>
+    /// The pids of <paramref name="processes"/> Windows has not signalled once <paramref name="wait"/>, given the task that
+    /// completes when it has signalled them all, returns.
+    /// </summary>
+    private static async Task<IReadOnlyList<int>> StillRunningAfterAsync(
         IReadOnlyList<(int Pid, SafeProcessHandle Handle)> processes,
-        LoadDeadline deadline
+        Func<Task, Task> wait
     )
     {
         List<Signal> signals = new(processes.Count);
@@ -42,15 +70,7 @@ internal static class ProcessExit
                 signals.Add(new Signal(handle));
             }
 
-            try
-            {
-                await Task.WhenAll(signals.Select(signal => signal.Gone)).WaitAsync(deadline.Token);
-            }
-            catch (OperationCanceledException) when (deadline.Expired)
-            {
-                // The deadline ended the wait; the processes not yet signalled are reported below.
-            }
-
+            await wait(Task.WhenAll(signals.Select(signal => signal.Gone)));
             return [.. processes.Where((_, index) => !signals[index].Gone.IsCompleted).Select(process => process.Pid)];
         }
         finally

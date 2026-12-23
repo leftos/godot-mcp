@@ -84,8 +84,8 @@ internal sealed partial class SessionRegistry(BridgeListener listener, ILogger<G
     /// <summary>
     /// The clock a launch's handshake and an attach's wait for its game run on: <see cref="Clock"/> unless set. A harness that
     /// keeps <see cref="Clock"/> on wall time, so short ceilings keep their text, sets it to a load-adjusted clock, so a game
-    /// slow to start on a busy machine is waited for. A stop's wait for a killed game runs on it too, and so does
-    /// preview_scene's whole limit, since that limit encloses a launch.
+    /// slow to start on a busy machine is waited for. A stop's and the server exit's waits for a killed game and the wait for a
+    /// quit game's exit code run on it too, and so does preview_scene's whole limit, since that limit encloses a launch.
     /// </summary>
     internal LoadClock LaunchClock
     {
@@ -1335,7 +1335,7 @@ internal sealed partial class SessionRegistry(BridgeListener listener, ILogger<G
     /// </summary>
     private async Task StopGamesAtShutdownAsync(GodotSession[] sessions)
     {
-        using ShutdownLimit cap = new(Clock);
+        using ShutdownLimit cap = new(Clock, ShutdownCap, ShutdownWallCap);
         var recordings = Task.WhenAll(sessions.Select(session => Task.Run(() => FinishRecordingAtShutdownAsync(session))));
         await WaitForStartsAsync(sessions, cap.Ended);
         Task<bool>[] stops = [.. sessions.Select(session => Task.Run(() => ShutdownSessionAsync(session)))];
@@ -1355,55 +1355,6 @@ internal sealed partial class SessionRegistry(BridgeListener listener, ILogger<G
 
         // A session handed back that is no longer starting never launched, so it has no game to kill.
         await Task.WhenAll(sessions.Where((session, index) => !IsHandedBack(stops[index]) || session.IsStarting).Select(KillSessionAtShutdownAsync));
-    }
-
-    /// <summary>
-    /// The cap <see cref="StopGamesAtShutdownAsync"/> shares among its games and recordings: <see cref="ShutdownCap"/> of
-    /// load-adjusted time on the registry's clock, bounded by <see cref="ShutdownWallCap"/> of wall time; the plain
-    /// <see cref="ShutdownCap"/> of wall time when that clock is already disposed (a late pass after <see cref="Dispose"/>).
-    /// </summary>
-    private sealed class ShutdownLimit : IDisposable
-    {
-        private readonly LoadDeadline? _deadline;
-        private readonly CancellationTokenRegistration _registered;
-
-        public ShutdownLimit(LoadClock clock)
-        {
-            try
-            {
-                _deadline = clock.Start(ShutdownCap, ShutdownWallCap, CancellationToken.None);
-            }
-            catch (ObjectDisposedException)
-            {
-                _deadline = null;
-            }
-
-            if (_deadline is { } deadline)
-            {
-                var ended = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-                _registered = deadline.Token.Register(static state => ((TaskCompletionSource)state!).TrySetResult(), ended);
-                Ended = ended.Task;
-            }
-            else
-            {
-                Ended = Task.Delay(ShutdownCap);
-            }
-        }
-
-        /// <summary>Completes when the cap has ended, never faults: a wait takes it as a signal alone.</summary>
-        public Task Ended { get; }
-
-        /// <summary>"10 s of load-adjusted time (wall 20 s)", or the one figure of the wall-time fallback, for the stderr lines.</summary>
-        public string Spent =>
-            _deadline is { } deadline
-                ? $"{LoadDeadline.Seconds(deadline.Adjusted)} s of load-adjusted time (wall {LoadDeadline.Seconds(deadline.Wall)} s)"
-                : $"{LoadDeadline.Seconds(ShutdownCap)} s";
-
-        public void Dispose()
-        {
-            _registered.Dispose();
-            _deadline?.Dispose();
-        }
     }
 
     /// <summary>Whether a session's stop at shutdown returned and handed the session back to a later pass.</summary>

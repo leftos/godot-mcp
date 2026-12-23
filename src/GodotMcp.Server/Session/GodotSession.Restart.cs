@@ -66,7 +66,7 @@ internal sealed partial class GodotSession
                 previous,
                 cancellationToken
             );
-            int? previousGameExitCode = await previous.ReleaseGameAsync();
+            int? previousGameExitCode = await previous.ReleaseGameAsync(registry.LaunchClock);
             Log.RunRestarted(_logger, ProjectDir, previousProcessId, started.ProcessId);
             return new RestartResult(Name, started.ProjectPath, started.ProcessId, previousProcessId, previous.ExitCode, started.Prep, started.Godot)
             {

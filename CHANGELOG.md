@@ -18,6 +18,7 @@ What changed in each version of the godot-mcp server, newest first. The version 
 - A real-time clip keeps its true length and timing when the video encoder is slow or stalls.
 - A Godot of another version than a C# project's `Godot.NET.Sdk` no longer rewrites its `.csproj`: imports and `run_editor` are refused first.
 - A second `stop_project`, even one overlapping the first, no longer reports the folder free while a killed game or a process it left may still hold it.
+- On a busy machine, `stop_project` and `restart_project` no longer lose the exit code of a game that quit but was slow to end.
 
 ### For agents
 

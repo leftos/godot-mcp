@@ -109,7 +109,10 @@ internal sealed class GodotRun(string projectDir, IRunProcess launcher, GodotRun
 {
     public const int OutputCapacity = 500;
 
-    /// <summary>How long a released game handle waits for a game still ending with its wrapper, as a killed process tree may be.</summary>
+    /// <summary>
+    /// How long, in load-adjusted time, releasing the game's handle waits for the game to be gone, killed or not: it may still be
+    /// ending with its wrapper, as a killed process tree may be.
+    /// </summary>
     private static readonly TimeSpan GameExitWait = TimeSpan.FromSeconds(1);
 
     // Settled by the first line of this run's own output that says Godot could not create a window. A restart's buffers carry
@@ -235,30 +238,39 @@ internal sealed class GodotRun(string projectDir, IRunProcess launcher, GodotRun
     }
 
     /// <summary>
-    /// Records that the server killed the game, so <see cref="ReleaseGameAsync"/> reports no exit code: the code read after
-    /// a kill is not the game's own.
+    /// Records that the server, by a stop or at its exit, killed the game, so <see cref="ReleaseGameAsync"/> reports no exit
+    /// code: the code read after a kill is not the game's own. The release waits for the game all the same.
     /// </summary>
     public void MarkKilled() => _killed = true;
 
     /// <summary>
     /// Lets go of the game's handle and keeps its exit code, so a later call returns the same. It waits up to
-    /// <see cref="GameExitWait"/> for a game still ending, unless the game was killed, whose kill has already waited for it;
-    /// null with no handle, while the game still runs, or after <see cref="MarkKilled"/>.
+    /// <see cref="GameExitWait"/> of load-adjusted time for a game still ending, killed or not, and returns at once for one
+    /// already gone; null with no handle, while the game still runs, or after <see cref="MarkKilled"/>, also when that comes
+    /// during the wait. <see cref="Game"/> stays set until the wait has ended, so the server's exit can still kill a game a
+    /// stop's release is waiting for.
     /// </summary>
-    public async Task<int?> ReleaseGameAsync()
+    /// <param name="clock">The clock the wait runs on; one already disposed leaves the wait on wall time.</param>
+    public async Task<int?> ReleaseGameAsync(LoadClock clock)
     {
         if (_game is not { } game)
         {
             return _killed ? null : _gameExitCode;
         }
 
-        _game = null;
-        using (game)
+        try
         {
+            int? exitCode = await ReadExitCodeAsync(game, clock);
             if (!_killed)
             {
-                _gameExitCode = await ReadExitCodeAsync(game);
+                _gameExitCode = exitCode;
             }
+        }
+        finally
+        {
+            // Cleared first, so no reader of Game finds a disposed process there.
+            _game = null;
+            game.Dispose();
         }
 
         return _killed ? null : _gameExitCode;
@@ -277,20 +289,40 @@ internal sealed class GodotRun(string projectDir, IRunProcess launcher, GodotRun
         Process.Dispose();
     }
 
-    private static async Task<int?> ReadExitCodeAsync(Process game)
+    /// <summary>The game's exit code once it is gone; null when it outlasts <see cref="GameExitWait"/> or was disposed meanwhile.</summary>
+    private static async Task<int?> ReadExitCodeAsync(Process game, LoadClock clock)
     {
-        if (!await ProcessExit.WaitUntilGoneAsync(game, GameExitWait))
-        {
-            return null;
-        }
-
         try
         {
-            return game.ExitCode;
+            return await IsGoneInTimeAsync(game, clock) ? game.ExitCode : null;
         }
         catch (InvalidOperationException)
         {
             return null;
+        }
+    }
+
+    /// <summary>
+    /// Whether the game is gone within <see cref="GameExitWait"/> on <paramref name="clock"/>, or of wall time when the clock is
+    /// already disposed. The wait is a registered wait on the game's handle, so no thread is left blocked on the process its
+    /// release disposes.
+    /// </summary>
+    private static async Task<bool> IsGoneInTimeAsync(Process game, LoadClock clock)
+    {
+        LoadDeadline deadline;
+        try
+        {
+            deadline = clock.Start(GameExitWait);
+        }
+        catch (ObjectDisposedException)
+        {
+            return await ProcessExit.WaitUntilGoneAsync(game, GameExitWait);
+        }
+
+        using (deadline)
+        {
+            IReadOnlyList<int> stillRunning = await ProcessExit.WaitUntilGoneAsync([(game.Id, game.SafeHandle)], deadline);
+            return stillRunning.Count == 0;
         }
     }
 }

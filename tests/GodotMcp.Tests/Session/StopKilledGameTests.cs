@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.Text;
 using System.Text.Json.Nodes;
 using GodotMcp.Server.Session;
 using GodotMcp.Server.Wire;
@@ -118,6 +119,94 @@ public sealed class StopKilledGameTests : IAsyncDisposable
         Assert.Null(result.GameStillRunning);
         Assert.Null(result.Warning);
         Assert.True(game.WaitForExit(0), "the call returned before the killed game was gone");
+    }
+
+    [Fact]
+    public async Task AKillAtShutdownOutlastsItsWaitInWallTimeWhileTheClockHasNotRunItOut()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "The exit is held through the Win32 debug API.");
+        CancellationToken cancellation = TestContext.Current.CancellationToken;
+        (Process game, ExitHold hold, FakeBridge bridge) = await LaunchWithTheGameHeldAsync(Project("game"));
+        using FakeBridge _ = bridge;
+
+        Task kill = _sessions.Resolve("server").KillAtShutdownAsync();
+        // Past the kill's 5 s in wall time; the stopped clock has not run them out.
+        Task first = await Task.WhenAny(kill, Task.Delay(TimeSpan.FromSeconds(6), cancellation));
+        Assert.NotSame(kill, first);
+        hold.Release();
+
+        await kill.WaitAsync(RegistryHarness.HangGuard, cancellation);
+        Assert.True(game.WaitForExit(0), "the kill returned before the game was gone");
+    }
+
+    [Fact]
+    public async Task AKillAtShutdownEndsAtItsLimitWithTheGameStillRunning()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "The exit is held through the Win32 debug API.");
+        string project = Project("game");
+        (Process game, _, FakeBridge bridge) = await LaunchWithTheGameHeldAsync(project);
+        using FakeBridge held = bridge;
+        // At a quarter of the machine free, the 5 s of load-adjusted time would take 20 s of wall time: the wall cap ends them.
+        await MakeMachineBusyAsync();
+
+        TextWriter stderr = Console.Error;
+        using ErrorLines errors = new();
+        Console.SetError(errors);
+        try
+        {
+            Task kill = _sessions.Resolve("server").KillAtShutdownAsync();
+            await RegistryHarness.AdvanceUntilDoneAsync(_time, kill, TestContext.Current.CancellationToken);
+            await kill;
+        }
+        finally
+        {
+            Console.SetError(stderr);
+        }
+
+        Assert.False(game.WaitForExit(0));
+        // Tests running in parallel write to the same stderr, so only the line naming this test's own folder counts.
+        string line = Assert.Single(errors.Lines, line => line.Contains(project, StringComparison.Ordinal));
+        Assert.EndsWith("(wall 10 s) after its kill at shutdown.", line, StringComparison.Ordinal);
+    }
+
+    // The exit kills the game while a stop's release waits for its exit code: the code Windows then gives is the kill's.
+    [Fact]
+    public async Task AGameTheServersExitKillsDuringItsExitCodeWaitGivesNoCode()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "The exit is held through the Win32 debug API.");
+        CancellationToken cancellation = TestContext.Current.CancellationToken;
+        (_, ExitHold hold, FakeBridge bridge) = await LaunchWithTheGameHeldAsync(Project("game"));
+        using FakeBridge held = bridge;
+        GodotSession session = _sessions.Resolve("server");
+
+        Task<int?> release = session.CurrentRun!.ReleaseGameAsync(_clock);
+        Task kill = session.KillAtShutdownAsync();
+        hold.Release();
+
+        await kill.WaitAsync(RegistryHarness.HangGuard, cancellation);
+        Assert.Null(await release.WaitAsync(RegistryHarness.HangGuard, cancellation));
+    }
+
+    // The game has quit by itself and only its console wrapper is left for the exit to kill: the game's code is still its own.
+    [Fact]
+    public async Task AWrapperKilledAloneAtTheServersExitKeepsTheGamesOwnCode()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "The stand-in processes are cmd.exe.");
+        CancellationToken cancellation = TestContext.Current.CancellationToken;
+        // The stand-in that ends by itself with a code of its own plays the game here.
+        Process game = await StartWrapperThatExitsOnInputAsync();
+        _games.Add(game);
+        using FakeBridge bridge = await LaunchAsync(Project("game"), game.Id);
+        GodotSession session = _sessions.Resolve("server");
+        GodotRun run = session.CurrentRun!;
+        await game.StandardInput.WriteLineAsync("exit".AsMemory(), cancellation);
+        Assert.True(await ProcessExit.WaitUntilGoneAsync(game, RegistryHarness.HangGuard), "the quitting game was not gone");
+        Assert.True(run.IsRunning, "the wrapper ended before the exit's kill");
+
+        await session.KillAtShutdownAsync().WaitAsync(RegistryHarness.HangGuard, cancellation);
+
+        Assert.False(run.IsRunning, "the exit left the wrapper running");
+        Assert.Equal(WrapperOwnExitCode, await run.ReleaseGameAsync(_clock).WaitAsync(RegistryHarness.HangGuard, cancellation));
     }
 
     [Fact]
@@ -1309,20 +1398,26 @@ public sealed class StopKilledGameTests : IAsyncDisposable
     }
 
     /// <summary>
+    /// Launches a run named server whose game is a stand-in with its exit held; returns the game, its hold, which ends with the
+    /// test, and the bridge, which the caller disposes.
+    /// </summary>
+    private async Task<(Process Game, ExitHold Hold, FakeBridge Bridge)> LaunchWithTheGameHeldAsync(string project)
+    {
+        Process game = StartGame();
+        ExitHold hold = await ExitHold.AttachAsync(game, RegistryHarness.HangGuard);
+        _holds.Add(hold);
+        return (game, hold, await LaunchAsync(project, game.Id));
+    }
+
+    /// <summary>
     /// Launches a run named server whose game is a stand-in with its exit held, then stops it: the silent game is killed and is
     /// still running when the stop's kill wait ends, as the stop's warning says.
     /// </summary>
     private async Task<(Process Game, ExitHold Hold)> StopWithTheGameHeldAsync(string project)
     {
         CancellationToken cancellation = TestContext.Current.CancellationToken;
-        Process game = StartGame();
-        ExitHold hold = await ExitHold.AttachAsync(game, RegistryHarness.HangGuard);
-        _holds.Add(hold);
-        Task<LaunchResult> launch = _sessions.LaunchAsync(Request(project), "server", cancellation);
-        await RegistryHarness.WaitUntilAsync(() => !_launched.IsEmpty, launch);
-        FakeRunProcess run = _launched.First();
-        using FakeBridge bridge = await FakeBridge.DialAsync(_listener.Port, run.Token, project, new FakeHello { ProcessId = game.Id }, cancellation);
-        _ = await launch.WaitAsync(RegistryHarness.HangGuard, cancellation);
+        (Process game, ExitHold hold, FakeBridge bridge) = await LaunchWithTheGameHeldAsync(project);
+        using FakeBridge _ = bridge;
 
         // The bridge never answers the stop's ping, so the game counts as silent and is killed at once.
         Task<StopResult> stop = _sessions.StopAsync("server", cancellation);
@@ -1449,6 +1544,21 @@ public sealed class StopKilledGameTests : IAsyncDisposable
     }
 
     private static LaunchRequest Request(string project) => new(project, null, [], [], Quiet: false, ShutOutRealGamepads: false, Prepare: false);
+
+    /// <summary>
+    /// The lines written to it, readable while other threads still write: a parallel test may hold it as its stderr for a moment
+    /// after the test that set it has put the real one back.
+    /// </summary>
+    private sealed class ErrorLines : TextWriter
+    {
+        private readonly ConcurrentQueue<string> _lines = new();
+
+        public IEnumerable<string> Lines => _lines;
+
+        public override Encoding Encoding => Encoding.UTF8;
+
+        public override void WriteLine(string? value) => _lines.Enqueue(value ?? "");
+    }
 
     /// <summary>
     /// A fake run process: a real started child process standing in for the console wrapper, so the run has a pid and an exit;

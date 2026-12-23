@@ -74,7 +74,12 @@ internal sealed partial class GodotSession(SessionSpec spec, SessionRegistry reg
 
     /// <summary>The most a game that quit is given for its bridge connection to close before it is disposed.</summary>
     private static readonly TimeSpan BridgeCloseGrace = TimeSpan.FromMilliseconds(500);
+
+    /// <summary>How long, in load-adjusted time, the server's exit waits for the game it killed to be gone.</summary>
     private static readonly TimeSpan KillWait = TimeSpan.FromSeconds(5);
+
+    /// <summary>The wall time <see cref="KillWait"/> may stretch to on a loaded machine.</summary>
+    private static readonly TimeSpan KillWallCap = TimeSpan.FromSeconds(10);
 
     /// <summary>How long, in load-adjusted time, a stop waits for the console wrapper to follow a game that quit before ending it.</summary>
     private static readonly TimeSpan WrapperExitWait = TimeSpan.FromSeconds(1);
@@ -313,7 +318,7 @@ internal sealed partial class GodotSession(SessionSpec spec, SessionRegistry reg
                 await CloseOutputLogAsync(run);
             }
 
-            int? gameExitCode = await run.ReleaseGameAsync();
+            int? gameExitCode = await run.ReleaseGameAsync(registry.LaunchClock);
             Snapshots.Clear();
             registry.Captures.End(Name, CaptureStore.EndedByStop);
             RecordingResult? recording = await FinishRecordingAsync(run) ?? await TakeRealtimeResultAsync();
@@ -549,8 +554,9 @@ internal sealed partial class GodotSession(SessionSpec spec, SessionRegistry reg
 
     /// <summary>
     /// Kills a game this session launched that is still running when the server's exit stops waiting for it to quit, with
-    /// everything it started, and waits up to <see cref="KillWait"/> for them to exit: the run's process and the game's own,
-    /// each that still runs (on Windows the game can outlive the console wrapper that is the run's process).
+    /// everything it started, and waits up to <see cref="KillWait"/> of load-adjusted time, bounded by <see cref="KillWallCap"/>
+    /// of wall time, for them to exit: the run's process and the game's own, each that still runs (on Windows the game can
+    /// outlive the console wrapper that is the run's process).
     /// </summary>
     /// <remarks>
     /// The session's scratch user data folder is deleted after the kills, so no game still holds a file in it; this is the server
@@ -569,22 +575,34 @@ internal sealed partial class GodotSession(SessionSpec spec, SessionRegistry reg
         }
     }
 
-    /// <summary>The kills of <see cref="KillAtShutdownAsync"/>: each process of the run still running, then the wait for them.</summary>
+    /// <summary>The kills of <see cref="KillAtShutdownAsync"/>: each process of the run still running, then one wait shared by them.</summary>
     private async Task KillRunAtShutdownAsync(GodotRun run)
     {
-        Process[] running = [.. new[] { run.Process, run.Game }.OfType<Process>().Where(IsRunningAtShutdown)];
+        Process? game = run.Game;
+        Process[] running = [.. new[] { run.Process, game }.OfType<Process>().Where(IsRunningAtShutdown)];
+        if (running.Length == 0)
+        {
+            return;
+        }
+
+        // Before the kills, so a release already waiting for the game's exit code never reports the kill's. A game that quit by
+        // itself, leaving only its wrapper to kill, keeps its code.
+        if (running.Contains(game))
+        {
+            run.MarkKilled();
+        }
+
         foreach (Process process in running)
         {
             AtShutdown(() => process.Kill(entireProcessTree: true));
         }
 
-        bool[] gone = await Task.WhenAll(running.Select(GoneAfterKillAsync));
+        using ShutdownLimit limit = new(registry.LaunchClock, KillWait, KillWallCap);
+        bool[] gone = await Task.WhenAll(running.Select(process => GoneAfterKillAsync(process, limit.Ended)));
         if (gone.Contains(false))
         {
             // Logging may already be torn down while the process exits, so this goes straight to stderr.
-            await Console.Error.WriteLineAsync(
-                $"godot-mcp: the game of {ProjectDir} was still running {KillWait.TotalSeconds:0} s after its kill at shutdown."
-            );
+            await Console.Error.WriteLineAsync($"godot-mcp: the game of {ProjectDir} was still running {limit.Spent} after its kill at shutdown.");
         }
     }
 
@@ -602,16 +620,20 @@ internal sealed partial class GodotSession(SessionSpec spec, SessionRegistry reg
         }
     }
 
-    /// <summary>Waits up to <see cref="KillWait"/> for a killed process to exit; one the run let go of meanwhile counts as gone.</summary>
-    private static async Task<bool> GoneAfterKillAsync(Process process)
+    /// <summary>
+    /// Whether a killed process is gone before <paramref name="ended"/> completes, which alone ends the wait; one the run let go
+    /// of meanwhile counts as gone.
+    /// </summary>
+    private static async Task<bool> GoneAfterKillAsync(Process process, Task ended)
     {
         try
         {
-            return await ProcessExit.WaitUntilGoneAsync(process, KillWait);
+            IReadOnlyList<int> stillRunning = await ProcessExit.WaitUntilGoneAsync([(process.Id, process.SafeHandle)], ended);
+            return stillRunning.Count == 0;
         }
         catch (InvalidOperationException)
         {
-            // Disposed while the wait ran (ObjectDisposedException is one): the run has let go of it, which it does once it exits.
+            // Disposed before the wait took its handle (ObjectDisposedException is one): the run has let go of it, which it does once it exits.
             return true;
         }
     }

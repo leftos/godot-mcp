@@ -517,7 +517,7 @@ The launch goes ahead unchecked when the project file is not readable XML or can
 
   A kill after the grace also gives the grace in wall time and the machine's free share (`after 3 s of load-adjusted time (wall 8.4 s, machine free 36% on average)`), whether the bridge's connection was still open (the scene tree not yet freed, so a node's `_exit_tree` or the last frame held it) or had closed (the time went into the engine's or .NET's teardown), and the game process's CPU, threads and main-thread state over its last second, with its last stderr lines for a run.
 
-  A kill ends the game's own process and the wrapper with everything each started, then waits for both together for 5 s of load-adjusted time (25 s of wall time at the backstop); the game's exit code is not read afterwards, so `gameExitCode` stays null and `exitCode` stays -1.
+  A kill ends the game's own process and the wrapper with everything each started, then waits for both together for 5 s of load-adjusted time (25 s of wall time at the backstop); a game still not gone then is waited for up to 1 s of load-adjusted time more (5 s of wall time at the backstop), and a killed game reports no code, so `gameExitCode` stays null and `exitCode` stays -1.
 
   A game still running after that wait adds to `warning`: `The killed game (pid <pid>) was still running after <spent>; its project folder stays in use until it is gone.` With the game gone but the wrapper not, it adds `The killed console wrapper (pid <pid>) was still running after <spent>.` instead. `<spent>` is `5 s of load-adjusted time (wall 5.2 s, machine free 90% on average)`, or at the backstop `25 s of wall time, 5 x its 5 s kill wait (load-adjusted 3 s, machine free 10% on average)`.
 
