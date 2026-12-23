@@ -5,7 +5,6 @@
 ## Do first
 
 - [!] GMCP-592 Find the unit test that flaked in CI run 42982648818 · release vNext — Urgent · Singles
-- [!] GMCP-657 attach_script: saving an .xscn rewrites the whole file with uids and unique ids · release vNext — High · Singles
 - [ ] GMCP-665 Support Godot 4.8 · release vNext — High · Singles
 
 ## Ideas from the survey and the projects
@@ -35,7 +34,7 @@
 
 ## Singles
 
-### Tests and the itest harness (13/39 done)
+### Tests and the itest harness (14/39 done)
 - [ ] GMCP-82 Let run.ps1 drive run twice in one tree under its own log names
 - [ ] GMCP-103 Map scratch fixture changes to the scratch itest group alone
 - [ ] GMCP-159 itest: move scratch and reads out of the timing lane
@@ -52,7 +51,6 @@
 - [ ] GMCP-306 Test helpers kill and wait on processes by pid, which can be reused
 - [ ] GMCP-307 Itests that stop a game right after it spawns a child race the child's start
 - [ ] GMCP-317 run.ps1 and docs: read the gate's exit 74 (TRANSFER FAILED) apart from a failure
-- [ ] GMCP-330 run.ps1 format and format-check disagree on readonly for explicit interface members
 - [ ] GMCP-331 run.ps1 test -Filter with a * in the middle runs no tests and exits 5
 - [ ] GMCP-363 Two unit tests assert 'not completed' after a wall-clock delay
 - [ ] GMCP-365 TimeTests: a capture_frames test expects fixed file names a long frame can merge
@@ -185,25 +183,19 @@
 - [ ] GMCP-627 call_method: itests for a refused callv and for an inner propagate_call refusal through real engine text
 - [ ] GMCP-635 Scratch runner: let a slowed but correct game pass its paced steps and untils with a stall guard on the game's clock · release vNext+1
 - [ ] GMCP-636 validate shaders: include-path case, uid includes, a scene's shader errors twice, and preprocessor hints · release vNext+1
-- [ ] GMCP-637 batch_drive: CancelledEntry takes 6 positional parameters, over the limit of 5 · release vNext
-- [ ] GMCP-640 run.ps1 format-check skips the C# line-length check that prek runs · release vNext
 - [ ] GMCP-645 stop_project re-stop: keep a refused leftover's wait-rights handle through the wait instead of reopening it by pid · release vNext
 - [ ] GMCP-646 prepare off: stop running the stale-assembly check on scratch scenes' and the preview's own launches · release vNext+1
 - [ ] GMCP-650 run_scratches: read capture.steps number tokens as options.steps does (3.0 is step 3)
 - [ ] GMCP-652 batch_drive summary: keep raised calls nested in start and then
 - [ ] GMCP-656 scratch protocol: an optional settle query so a second PlayStep is refused naming the running step · release vNext+1
-- [ ] GMCP-660 Make run.ps1 format and format-check agree on dotnet-format style · release vNext
 - [ ] GMCP-663 Launcher: name the install command when the pointer or its server is missing
 - [ ] GMCP-664 Refuse a relative projectPath instead of resolving it against the server's working folder
-- [!] GMCP-667 Run gdtest and the integration tests on a chosen Godot version, 4.7.2 or 4.8 (sub-issue of GMCP-665) · release vNext
-- [ ] GMCP-668 C# tools on Godot 4.8: the helper loader accepts GodotSharp 4.8 (sub-issue of GMCP-665) · release vNext
+- [ ] GMCP-667 Run gdtest and the integration tests on a chosen Godot version, 4.7.2 or 4.8 (sub-issue of GMCP-665) · release vNext
 - [ ] GMCP-669 Stop a Godot 4.8 import from upgrading a 4.7 game's .csproj (sub-issue of GMCP-665) · release vNext
 - [ ] GMCP-670 Stop: find the processes a 4.8 game started, which now outlive its console wrapper (sub-issue of GMCP-665) · release vNext
-- [ ] GMCP-672 Scroll by pan and a parked quiet window on Godot 4.8 (sub-issue of GMCP-665) · release vNext
-- [ ] GMCP-674 Item targets in a right-to-left ItemList on Godot 4.8 aim at the wrong place (sub-issue of GMCP-665) · release vNext
-- [ ] GMCP-676 Files saved by Godot 4.8 hold Object(...) values over several lines: check every line-based reader (sub-issue of GMCP-665) · release vNext
 - [ ] GMCP-677 Say Godot 4.7 and 4.8 are supported: messages, README, skill and decisions (sub-issue of GMCP-665) · release vNext
 - [ ] GMCP-666 Scratch command line: --capture-folder to keep step shots, as options.capture.folder does
+- [ ] GMCP-680 scroll by pan on Godot 4.8: scale it in a container with several SubViewports and in a window embedded in one · release vNext+1
 
 ## Docs
 
