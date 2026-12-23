@@ -566,6 +566,8 @@ The command runs at below-normal priority, so a gated command needs no `nice` or
 
   `AudioTimelineTests` (unit) covers the placement of loopback packets by device timestamp (a gap, a late packet, an overlap, the 2 ms continuation, an uncertain timestamp appended, the silence floor). `InstallationTests` covers the helper's lookup beside the server, in the checkout and null.
 
+  `FrameStreamTests` (unit) covers the stream's header and frame records, the count of whole frames, the strictly increasing stamps, the closing frame, a passed deadline winning over a closed window and the clip's length; `MinimizedSpansTests` the minimized spans, an open one ending with the clip.
+
   `CaptureHelperTests` (itest, the `capture` group in the `timing` lane, light slot, on the visible desktop) runs the helper alone against a not-quiet InputProbe window.
 
   The window is launched unfocused through the `SessionRegistry.LaunchesUnfocused` test seam (the override's `window/size/no_focus=true` and `window/size/mode=1` without the park, so the window is created minimized with `WS_EX_NOACTIVATE`; what keeps the user's foreground is that flag together with Windows' foreground lock, since `SW_SHOWMINIMIZED` is documented as activating).
@@ -577,7 +579,7 @@ The command runs at below-normal priority, so a gated command needs no `nice` or
   Before a test gets its session, the harness asserts the window is restored at the project's size (640x360); the restore and z-order waits are 60 s hang guards that end at once if the game exits or the restore loop fails.
   The restore loop checks the session's hello only once a launch or restart has returned, since a restart's new run is the session's before its hello is and the pid read until then is the old game's. The capture group and `RealtimeRecordingTests` are the only classes that set `launchesUnfocused`.
 
-  `CaptureHelperTests`: `--probe` names the size, and the helper captures until its 2 s deadline by its own clock (its `N frames in S s` line).
+  `CaptureHelperTests`: `--probe` names the size, and the helper captures until its 2 s deadline by its own clock (its `N frames in S s` and `the clip lasts S s` lines). Its ffmpeg runs with `RealtimeEncode.EncodeArguments`.
 
   The frames it wrote, piped into ffmpeg, make a clip at that size holding between one and that many frames (read back with `ffprobe -count_packets`, never the clip's length, which an encoder that reorders frames can understate; see the footgun on `stream=duration`).
 
@@ -585,8 +587,12 @@ The command runs at below-normal priority, so a gated command needs no `nice` or
 
   No timer armed at the helper's start may bound a reader of its stdout or stderr: a pipe write blocks until the reader makes room, so a slow run whose reader stopped wedges the helper in a frame write, where it never sees its window close. Each wait after the kill is a hang guard that names its step (the game's exit, the helper's window-closed line, the helper's exit) and quotes the helper's stderr.
 
+  A window closed mid-capture, and one closed after the deadline while the reader is stopped, each leave a closing frame that repeats the one before it at the clip's end; `AWindowClosedAfterTheDeadlineLeavesTheClipsEndAtTheDeadline` pins that the deadline ends that clip.
+
   `AVisibleLaunchEndsBehindTheWindowInFront` fails when the window that had the foreground closes after the launch. It skips when that window is topmost (an always-on-top overlay), or is the shell's desktop or taskbar (class `Progman`, `WorkerW` or `Shell_TrayWnd`, or a window of `explorer`), since the game's window cannot end behind either, and when the foreground changes during it, since a re-activation cannot be told from the push. It needs ffmpeg and ffprobe on `PATH`.
 - **Real-time recording** (`record_mark` on a session without `options.record`): unit `RealtimeRecordingTests` (`tests/GodotMcp.Tests/Session`, fake helper and ffmpeg processes on a fake `RealtimeEnvironment`) covers the start order (ffmpeg before the helper), the deadline file, the encoder choice and fallback, the end however it comes, the clip's numbers from bytes, the warnings, each failure keeping the `.mkv` and naming its log, and concurrent probes with their own logs.
+
+  It also covers the clip's seconds coming from the helper's line, and from the server's own measure for a killed helper.
   `RealtimeSessionEndTests` (same folder) covers the session's end: a stop ends the capture before the game is told to quit and returns the clip, a detach waits for the clip and reports it (or none), a game that quits keeps its clip for one stop, and a clip that could not be finished, or whose finish a fault cancelled, is an error that does not fail the call.
 
   It also covers a `record_mark` `stop` and a `stop_project` at once returning the clip once, a `record_mark` `stop` on a finish that threw refused with its error once, a `start` while the end runs refused, a helper still running 10 s after the capture ended killed with a warning, `list_sessions`' running state and its absence while a start is in flight, and the result shapes.
@@ -594,10 +600,16 @@ The command runs at below-normal priority, so a gated command needs no `nice` or
 
   Itest `RealtimeRecordingTests` (the `capture` group, visible desktop, light slot) records a not-quiet InputProbe window: the hello's handle is the game's main window, a `drag` of known `durationMs` between the marks makes a clip within `gap - 0.2 s` to `gap + 0.45 s` (the helper reads its deadline every 200 ms), the clip is the size `run_project` reported with an odd side rounded up to even,
   a frame matches a `take_screenshot` of the same moment within a mean channel difference of 6 (lossy H.264 cannot meet the baseline's 2),
-  a quiet run is refused with the fix, and the `.mkv` is gone and the path an `.mp4`; each end of the session returns the clip: `stop_project`, `restart_project` (as `previousRecording`), a game that quits, a `maxSeconds` end and `detach_project`; `AnEncoderStalledOverTheStopKeepsTheClipToItsLastFrame` (file `RealtimeRecordingTests.EncoderStall.cs`) suspends ffmpeg over the stop and bounds the clip's length on moments the test observed, which fails when nvenc reorders frames.
+  a quiet run is refused with the fix, and the `.mkv` is gone and the path an `.mp4`.
+
+  Each end of the session returns the clip: `stop_project`, `restart_project` (as `previousRecording`), a game that quits, a `maxSeconds` end and `detach_project`.
+
+  `AnEncoderStalledOverTheStopKeepsTheClipToTheStop` (file `RealtimeRecordingTests.EncoderStall.cs`) suspends ffmpeg over the stop, holds the clip and its last frame to at least the moments the test observed and the reported `seconds` to the file's own, which fails when nvenc reorders frames.
   The audio track: InputProbe's `ToneButton` plays `TonePlayer` (a 440 Hz tone built in code, `volume_db` -12). A visible run that clicks it records a clip with an audio stream whose `volumedetect` `max_volume` is above -60 dB (a tone sent at about -18 dBFS came back at -31.1 dB) and `audio: true` in the start and the clip; a `Mute` run gives `audio: false`, the no-audio warning and no audio stream; `options.audio: false` gives no stream and no warning.
 
   Unit `RealtimeAudioTests` covers the choice (not requested, muted, no pid, a pid), `RealtimeEncodeTests` the arguments with and without the pipe input per encoder, and unit `RealtimeRecordingTests` the helper's `--audio-pid` and `--audio-pipe` only with audio, the pipe input to ffmpeg, and the muted, no-pid and exit-4 warnings.
+
+  `RealtimeRemuxTests` runs ffmpeg with the recording's arguments on a written `FrameStream`: the frames keep their capture times though read at once, their colours and their orientation.
 
   It needs ffmpeg and ffprobe on `PATH`. `run.ps1`'s `$itestRules` row for `RuntimeTools.Record*.cs` selects the `recording` and `capture` groups.
 - **C# line length** (`tools/linelength.py`, tested by `tests/tools/test_linelength.py`): a line's characters without its ending (`\n` or `\r\n`), a byte-order mark not counted; a file that is not UTF-8 fails the check.
@@ -734,6 +746,8 @@ The command runs at below-normal priority, so a gated command needs no `nice` or
 - **`ffprobe -show_entries stream=duration` on an .mp4 reports the sum of decode-order steps, not the display span.** An encoder that reorders frames (nvenc with its default B-frames) can under-report a clip with a gap among its last frames, though no frame is lost; read the last packet's pts plus its duration (`-show_packets`) for the display end.
 
   A stream copy from Matroska has the same effect on an H.264 stream of under eight frames, whose decode times libavformat never guesses, so the remux fills them one frame apart and drops any gap: `RealtimeEncode.RemuxArguments` sets each decode time to its presentation time with `-bsf:v setts=pts=PTS:dts=PTS`, exact since no real-time encoder reorders frames, and `RealtimeRemuxTests` pins a seven-frame clip with a gap.
+- **ffmpeg 9.0.2's Matroska reader refuses raw BGRA as `V_UNCOMPRESSED`,** so `FrameStream` writes its track as `V_MS/VFW/FOURCC` with a `BITMAPINFOHEADER` of negative (top-down) height; ffmpeg 7.0 is not measured with it.
+- **The encode passes `-fpsprobesize 0`** so ffmpeg does not hold frames back at the start to measure a rate the stream already names.
 - **A capture itest class run through `run.ps1 itest` goes to the build box,** so freezing its ffmpeg by hand (suspending the process over a stop) needs a local `dotnet test --no-build` of the class, after publishing `bin/capture`.
 
   Any thread that reads a `FakeTimeProvider` (`GetUtcNow`, `GetTimestamp`, so `LoadClock.AdjustedNow`, a `LoadDeadline`'s end or dispose, `FakeLoadSource.Read`) may become the one that runs its due timer callbacks, and while it does, `Advance` on the test thread moves the time but fires nothing; a deadline re-armed on that thread is measured from the later time and can fall past the test's last step.

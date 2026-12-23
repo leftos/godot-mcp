@@ -1,9 +1,12 @@
+using System.Buffers.Binary;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO.Pipes;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using GodotMcp.Capture;
 using GodotMcp.IntegrationTests.Fixtures;
 using GodotMcp.Server.Session;
 using GodotMcp.TestSupport;
@@ -51,13 +54,19 @@ public sealed class CaptureHelperTests : IAsyncDisposable
         string size = probed.StandardOutput.Trim();
         string[] sides = size.Split('x');
 
-        (string clip, string report) = await RecordAsync(hwnd, size, null, cancellation);
+        (string clip, string report) = await RecordAsync(hwnd, null, cancellation);
 
         (int frames, int width, int height) = await ProbeClipAsync(clip, cancellation);
         (int written, double ran) = HelperWrote(report);
         Assert.True(
             ran >= ClipLength.TotalSeconds,
             FormattableString.Invariant($"the helper says it captured for {ran} s, short of its {ClipLength.TotalSeconds} s deadline; ")
+                + $"the helper said: {report}"
+        );
+        double lasts = ClipLasts(report);
+        Assert.True(
+            lasts >= ClipLength.TotalSeconds,
+            FormattableString.Invariant($"the helper says the clip lasts {lasts} s, short of its {ClipLength.TotalSeconds} s deadline; ")
                 + $"the helper said: {report}"
         );
         Assert.True(
@@ -240,7 +249,7 @@ public sealed class CaptureHelperTests : IAsyncDisposable
         int width = RoundUpToEven(itemWidth - 3);
         int height = RoundUpToEven(itemHeight - 33);
 
-        (string clip, string report) = await RecordAsync(hwnd, FormattableString.Invariant($"{width}x{height}"), crop, cancellation);
+        (string clip, string report) = await RecordAsync(hwnd, crop, cancellation);
 
         (int frames, int frameWidth, int frameHeight) = await ProbeClipAsync(clip, cancellation);
         Assert.True(
@@ -287,6 +296,7 @@ public sealed class CaptureHelperTests : IAsyncDisposable
             string said = await errors;
             Assert.Contains("the reader closed the video stream after ", said, StringComparison.Ordinal);
             Assert.Contains(" frames.", said, StringComparison.Ordinal);
+            Assert.True(ClipLasts(said) > 0, $"the helper said its clip lasts no time: {said}");
         }
         finally
         {
@@ -320,7 +330,59 @@ public sealed class CaptureHelperTests : IAsyncDisposable
     public Task AWindowClosedPastTheHelperCeilingEndsTheHelperCleanly() =>
         CloseTheWindowMidCaptureAsync(HelperCeiling + TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
 
+    /// <summary>
+    /// A window that closes after the deadline does not move the clip's end: the reader stops over the deadline, so the helper
+    /// is held in a write while the deadline passes and then the window closes, and sees both once the write returns. The clip
+    /// still ends at the deadline, bounded by moments the test observed: the first frame was captured after the helper was
+    /// started and before its first bytes were read.
+    /// </summary>
+    [Fact(Timeout = TestTimeouts.OwnLaunchMs)]
+    public async Task AWindowClosedAfterTheDeadlineLeavesTheClipsEndAtTheDeadline()
+    {
+        ClosedRun run = await CaptureOverTheCloseAsync(TimeSpan.Zero, pastDeadline: true, TestContext.Current.CancellationToken);
+
+        double lasts = ClipLasts(run.Said);
+        double least = (run.Deadline - run.FirstSeen).TotalSeconds - 0.05;
+        double most = (run.Deadline - run.Started).TotalSeconds + (1.0 / Fps) + 0.05;
+        Assert.True(
+            lasts >= least && lasts <= most,
+            FormattableString.Invariant($"the clip lasts {lasts:F3} s, but its deadline came {least:F3} to {most:F3} s after its first frame; ")
+                + $"the helper said: {run.Said}"
+        );
+        Assert.DoesNotContain(WindowClosedLine, run.Said, StringComparison.Ordinal);
+        AssertClosingFrame(run);
+    }
+
     private async Task CloseTheWindowMidCaptureAsync(TimeSpan holdBeforeKill, CancellationToken cancellation)
+    {
+        ClosedRun run = await CaptureOverTheCloseAsync(holdBeforeKill, pastDeadline: false, cancellation);
+
+        Assert.Contains(WindowClosedLine, run.Said, StringComparison.Ordinal);
+        AssertClosingFrame(run);
+    }
+
+    /// <summary>
+    /// The clip lasts to the run's end though the helper was held in a write long before it: the last frame is the one before
+    /// it shown again, stamped within one frame of the length the helper says, and counted in the frames it says it wrote.
+    /// </summary>
+    private static void AssertClosingFrame(ClosedRun run)
+    {
+        double lastStamp = run.Frames.LastStamp / 1000.0;
+        double lasts = ClipLasts(run.Said);
+        Assert.True(
+            lastStamp <= lasts + 0.002 && lastStamp >= lasts - (1.0 / Fps) - 0.002,
+            FormattableString.Invariant($"the last frame is stamped {lastStamp:F3} s in a clip of {lasts:F3} s; the helper said: {run.Said}")
+        );
+        Assert.True(run.Frames.LastTwoAlike, $"the last frame is not the one before it shown again; the helper said: {run.Said}");
+        Assert.Equal(run.Frames.Count, HelperWrote(run.Said).Written);
+    }
+
+    /// <summary>
+    /// Captures the window until it is closed, with the reader stopped over the close so the helper is held in a write there;
+    /// with <paramref name="pastDeadline"/>, a deadline passes first, and the write is held far enough past it that a clip
+    /// running on to the write's return is longer than any the deadline could end.
+    /// </summary>
+    private async Task<ClosedRun> CaptureOverTheCloseAsync(TimeSpan holdBeforeKill, bool pastDeadline, CancellationToken cancellation)
     {
         string hwnd = await LaunchVisibleAsync(cancellation);
         nint window = nint.Parse(hwnd, CultureInfo.InvariantCulture);
@@ -328,18 +390,21 @@ public sealed class CaptureHelperTests : IAsyncDisposable
         string deadline = _temp.Combine("deadline.txt");
         // Past the test's own timeout, so only the window's close can end the run.
         WriteDeadline(deadline, DateTime.UtcNow.AddMinutes(30));
+        DateTime started = DateTime.UtcNow;
         using Process helper = Start(HelperPath(), ["--hwnd", hwnd, "--fps", $"{Fps}", "--until-file", deadline], redirectInput: false);
         try
         {
             // Both streams are read to their ends on the test's token alone: a reader stopped by a timer leaves the helper
-            // blocked writing a frame nobody reads, where it can never see its window close.
+            // blocked writing a frame nobody reads, where it can never see its window close. The gate stops the reader only until the close.
             StringBuilder said = new();
             TaskCompletionSource closedLine = new(TaskCreationOptions.RunContinuationsAsynchronously);
             Task errors = FollowErrorsAsync(helper.StandardError, said, closedLine, cancellation);
             TaskCompletionSource firstFrame = new(TaskCreationOptions.RunContinuationsAsynchronously);
-            Task drained = DrainFramesAsync(helper.StandardOutput.BaseStream, firstFrame, cancellation);
+            ReadGate gate = new();
+            Task<DrainedFrames> drained = DrainFramesAsync(helper.StandardOutput.BaseStream, firstFrame, gate, cancellation);
             HelperOutput output = new(said, errors, drained);
             await AwaitStepAsync(firstFrame.Task, drained, "the helper's first frame", output, cancellation);
+            DateTime firstSeen = DateTime.UtcNow;
             // Its handle is open before the hold, so a game that ends during it cannot have its pid taken by another process.
             using var running = Process.GetProcessById(game);
             _ = running.SafeHandle;
@@ -348,24 +413,90 @@ public sealed class CaptureHelperTests : IAsyncDisposable
                 await Task.Delay(holdBeforeKill, cancellation);
             }
 
-            if (running.HasExited)
+            TaskCompletionSource reopen = gate.Close();
+            DateTime end = DateTime.UtcNow + BlockedWrite;
+            if (pastDeadline)
             {
-                Assert.Fail($"the game (pid {game}) exited during the hold; the helper said: {Said(output.Said)}");
+                WriteDeadline(deadline, end);
             }
 
-            running.Kill(entireProcessTree: true);
-            await AwaitStepAsync(running.WaitForExitAsync(cancellation), null, $"the game's (pid {game}) exit after its kill", output, cancellation);
-            Assert.False(CaptureWindows.Exists(window), $"the game (pid {game}) exited, but its window {window} still exists");
-            await AwaitStepAsync(closedLine.Task, errors, "the helper's window-closed line", output, cancellation);
-            await AwaitStepAsync(helper.WaitForExitAsync(cancellation), null, "the helper's exit after its window-closed line", output, cancellation);
+            await WaitUntilAsync(end, cancellation);
+            await KillGameAsync(running, window, output, cancellation);
+            if (pastDeadline)
+            {
+                await WaitUntilAsync(firstSeen + (end - started) + BlockedWrite, cancellation);
+            }
+
+            reopen.SetResult();
+            if (!pastDeadline)
+            {
+                await AwaitStepAsync(closedLine.Task, errors, "the helper's window-closed line", output, cancellation);
+            }
+
+            await AwaitStepAsync(helper.WaitForExitAsync(cancellation), null, "the helper's exit after its window closed", output, cancellation);
             await AwaitStepAsync(errors, null, "the helper's stderr end", output, cancellation);
             Assert.True(helper.ExitCode == 0, $"the helper exited {helper.ExitCode}; the helper said: {Said(output.Said)}");
             await AwaitStepAsync(drained, null, "the helper's stdout end", output, cancellation);
-            Assert.Contains(" frames in ", Said(output.Said), StringComparison.Ordinal);
+            return new ClosedRun(Said(output.Said), await drained, started, firstSeen, end);
         }
         finally
         {
             Stop(helper);
+        }
+    }
+
+    /// <summary>How long the reader is stopped before the window's close: many frames, so the last one captured is long past at the close.</summary>
+    private static readonly TimeSpan BlockedWrite = TimeSpan.FromSeconds(1);
+
+    private static async Task WaitUntilAsync(DateTime utc, CancellationToken cancellationToken)
+    {
+        while (utc - DateTime.UtcNow is { Ticks: > 0 } left)
+        {
+            await Task.Delay(left + TimeSpan.FromMilliseconds(1), cancellationToken);
+        }
+    }
+
+    /// <summary>Kills the game and waits until it has exited and its window is gone.</summary>
+    private static async Task KillGameAsync(Process game, nint window, HelperOutput output, CancellationToken cancellationToken)
+    {
+        if (game.HasExited)
+        {
+            Assert.Fail($"the game (pid {game.Id}) exited before its kill; the helper said: {Said(output.Said)}");
+        }
+
+        game.Kill(entireProcessTree: true);
+        await AwaitStepAsync(
+            game.WaitForExitAsync(cancellationToken),
+            null,
+            $"the game's (pid {game.Id}) exit after its kill",
+            output,
+            cancellationToken
+        );
+        Assert.False(CaptureWindows.Exists(window), $"the game (pid {game.Id}) exited, but its window {window} still exists");
+    }
+
+    /// <summary>
+    /// A run whose window was closed: what the helper said, its frames, and when it was started, when its first bytes were
+    /// read and when the deadline was, if it had one before the close.
+    /// </summary>
+    private sealed record ClosedRun(string Said, DrainedFrames Frames, DateTime Started, DateTime FirstSeen, DateTime Deadline);
+
+    /// <summary>A stream's frames, counted, the last one's stamp in ms and whether it holds the same pixels as the one before it.</summary>
+    private sealed record DrainedFrames(int Count, long LastStamp, bool LastTwoAlike);
+
+    /// <summary>Stops a reader between two reads until it is let go on.</summary>
+    private sealed class ReadGate
+    {
+        private volatile Task _opened = Task.CompletedTask;
+
+        public Task Opened => _opened;
+
+        /// <summary>Stops the reader until the returned source is set.</summary>
+        public TaskCompletionSource Close()
+        {
+            TaskCompletionSource reopen = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            _opened = reopen.Task;
+            return reopen;
         }
     }
 
@@ -444,9 +575,10 @@ public sealed class CaptureHelperTests : IAsyncDisposable
     }
 
     /// <summary>
-    /// The first frame leaves with the audio clock's start: ffmpeg puts video time zero at the first frame's arrival, so audio
-    /// written before it plays that much late against the picture. At 1 fps a first frame held back for one timer tick lets
-    /// about a second of audio through first; the bar is a quarter of that and four times the tick at 30 fps. The amount is
+    /// The first frame leaves with the audio clock's start: that frame is the clip's time zero and ffmpeg puts the first audio
+    /// sample there too, so audio captured before the frame would play that much late against the picture.
+    /// At 1 fps a first frame held back for one timer tick lets about a second of audio through first;
+    /// the bar is a quarter of that and four times the tick at 30 fps. The amount is
     /// read from the bytes on the pipe when the frame arrives, not from elapsed time, and the deadline is a minute out, a hang
     /// guard the test never reaches: it stops the helper once it has its answer.
     /// </summary>
@@ -528,13 +660,13 @@ public sealed class CaptureHelperTests : IAsyncDisposable
     }
 
     /// <summary>
-    /// Records the window into an .mkv through the helper and ffmpeg, at the size a probe names for <paramref name="crop"/>
-    /// (all of the window when it is null). The deadline file starts a minute out and is moved to
-    /// two seconds after the first frame reaches this process, as a stop moves it, so the clip's length does not depend on
-    /// how long the helper took to start. ffmpeg stamps each frame with its arrival time, as the real-time recording's
-    /// pipeline does: a reader that falls behind gets fewer frames from the helper, never a shorter clip.
+    /// Records the window's <paramref name="crop"/> (all of it when it is null) into an .mkv through the helper and ffmpeg.
+    /// The deadline file starts a minute out and is moved to two seconds after the first frame reaches this process, as a
+    /// stop moves it, so the clip's length does not depend on
+    /// how long the helper took to start. ffmpeg runs with the real-time recording's own arguments, so each frame
+    /// has the time the helper captured it at: a reader that falls behind gets fewer frames from the helper, never a shorter clip.
     /// </summary>
-    private async Task<(string Clip, string Report)> RecordAsync(string hwnd, string size, string? crop, CancellationToken cancellationToken)
+    private async Task<(string Clip, string Report)> RecordAsync(string hwnd, string? crop, CancellationToken cancellationToken)
     {
         string deadline = _temp.Combine("deadline.txt");
         WriteDeadline(deadline, DateTime.UtcNow.AddMinutes(1));
@@ -547,32 +679,7 @@ public sealed class CaptureHelperTests : IAsyncDisposable
         using Process helper = Start(HelperPath(), helperArguments, redirectInput: false);
         using Process ffmpeg = Start(
             FfmpegPath(),
-            [
-                "-v",
-                "error",
-                "-use_wallclock_as_timestamps",
-                "1",
-                "-f",
-                "rawvideo",
-                "-pix_fmt",
-                "bgra",
-                "-video_size",
-                size,
-                "-framerate",
-                $"{Fps}",
-                "-i",
-                "-",
-                "-c:v",
-                "libx264",
-                "-preset",
-                "ultrafast",
-                "-pix_fmt",
-                "yuv420p",
-                "-fps_mode",
-                "vfr",
-                "-y",
-                clip,
-            ],
+            RealtimeEncode.EncodeArguments(RealtimeEncode.Libx264, clip, audioPipe: null),
             redirectInput: true
         );
         try
@@ -714,6 +821,14 @@ public sealed class CaptureHelperTests : IAsyncDisposable
         return (int.Parse(line.Groups[1].Value, CultureInfo.InvariantCulture), double.Parse(line.Groups[2].Value, CultureInfo.InvariantCulture));
     }
 
+    /// <summary>The clip's length in seconds, from the helper's <c>the clip lasts S s</c> line.</summary>
+    private static double ClipLasts(string said)
+    {
+        Match line = Regex.Match(said, @"the clip lasts (\d+\.\d{3}) s");
+        Assert.True(line.Success, $"the helper said no clip length: {said}");
+        return double.Parse(line.Groups[1].Value, CultureInfo.InvariantCulture);
+    }
+
     /// <summary>The item size the probe names on stderr: `item &lt;W&gt;x&lt;H&gt;, crop &lt;x,y,w,h&gt;`.</summary>
     private static (int Width, int Height) ItemSize(string said)
     {
@@ -761,15 +876,64 @@ public sealed class CaptureHelperTests : IAsyncDisposable
 
     /// <summary>
     /// Drains the helper's frames to the end, so one writing faster than the test reads never stalls on a full pipe, and
-    /// sets <paramref name="firstFrame"/> once the first of them has arrived.
+    /// sets <paramref name="firstFrame"/> once the stream's header, which goes out with the first of them, has arrived.
     /// </summary>
-    private static async Task DrainFramesAsync(Stream frames, TaskCompletionSource firstFrame, CancellationToken cancellationToken)
+    private static async Task<DrainedFrames> DrainFramesAsync(
+        Stream frames,
+        TaskCompletionSource firstFrame,
+        ReadGate gate,
+        CancellationToken cancellationToken
+    )
     {
-        byte[] buffer = new byte[1 << 20];
-        while (await frames.ReadAsync(buffer, cancellationToken) > 0)
+        // Where a record's prefix holds its stamp, and the bytes of a block that come before its frame's.
+        const int StampAt = 14;
+        const int BlockSizeAt = 23;
+        const int BlockFields = 4;
+        byte[] header = new byte[FrameStream.HeaderLength];
+        DrainedFrames drained = new(0, 0, LastTwoAlike: false);
+        if (await frames.ReadAtLeastAsync(header, header.Length, throwOnEndOfStream: false, cancellationToken) < header.Length)
         {
-            firstFrame.TrySetResult();
+            return drained;
         }
+
+        firstFrame.TrySetResult();
+        byte[] last = [];
+        byte[] prefix = new byte[FrameStream.RecordOverhead];
+        while (await frames.ReadAtLeastAsync(prefix, prefix.Length, throwOnEndOfStream: false, cancellationToken) == prefix.Length)
+        {
+            int length = BinaryPrimitives.ReadInt32BigEndian(prefix.AsSpan(BlockSizeAt + 4)) - BlockFields;
+            if (await HashFrameAsync(frames, length, gate, cancellationToken) is not { } hash)
+            {
+                break;
+            }
+
+            long stamp = BinaryPrimitives.ReadInt64BigEndian(prefix.AsSpan(StampAt));
+            drained = new DrainedFrames(drained.Count + 1, stamp, hash.AsSpan().SequenceEqual(last));
+            last = hash;
+        }
+
+        return drained;
+    }
+
+    /// <summary>Reads one frame's bytes, stopping while the gate is closed; their hash, or null when the stream ended within them.</summary>
+    private static async Task<byte[]?> HashFrameAsync(Stream frames, int length, ReadGate gate, CancellationToken cancellationToken)
+    {
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        byte[] buffer = new byte[1 << 20];
+        while (length > 0)
+        {
+            await gate.Opened.WaitAsync(cancellationToken);
+            int read = await frames.ReadAsync(buffer.AsMemory(0, Math.Min(length, buffer.Length)), cancellationToken);
+            if (read == 0)
+            {
+                return null;
+            }
+
+            hash.AppendData(buffer, 0, read);
+            length -= read;
+        }
+
+        return hash.GetHashAndReset();
     }
 
     /// <summary>

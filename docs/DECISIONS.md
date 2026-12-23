@@ -657,7 +657,9 @@ The user's two Godot projects (opening-hand and delve-the-dungeon, both C#, Godo
     - The audio is the game process's own, through process loopback; a quiet or muted session gets no track and a warning. Ruled out: an `AudioEffectCapture` on the Master bus, which changes the game's bus layout while it records and puts PCM on the wire.
     - Quiet sessions are allowed, since the capture sees the hidden desktop; a quiet run's clip is silent and the warning says so.
     - The encoder is `h264_nvenc` when a one-frame test encode passes, else `libx264 -preset ultrafast`, else `h264_mf`, probed once per server and cached per ffmpeg path. Ruled out: always `libx264`, which spends CPU on a machine with a hardware encoder.
-    - Frames are stamped on arrival (`-use_wallclock_as_timestamps 1`), so an encoder that stalls over the stop or the deadline lengthens the clip's real span and loses no frame.
+    - The helper stamps each frame with its own clock and writes the frames to stdout as a Matroska stream (`FrameStream`), so when ffmpeg reads a frame never changes when it is shown, and a starved or stalled ffmpeg neither shrinks nor stretches the timeline. At the deadline, a window close or a resize the helper writes a closing frame and says the clip's length, so an encoder stalled over the stop leaves a clip that ends at the stop.
+
+      The track is BGRA under the codec id `V_MS/VFW/FOURCC` with a negative (top-down) height, since ffmpeg 9.0.2's Matroska reader refuses raw BGRA as `V_UNCOMPRESSED`. NUT was ruled out as more writer code. ffmpeg 7.0 is not measured with this stream.
 
       nvenc runs without B-frames (`-bf 0`, in the encode and in the encoder's test encode): with them, decode order trails display order by two frames, an .mp4 track's duration is built from decode-order steps, and a gap among the clip's last two frames dropped out of the length ffprobe reads (measured).
 

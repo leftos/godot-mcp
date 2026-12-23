@@ -23,6 +23,11 @@
     <Content Include="..\..\headless\**\*.gd" LinkBase="headless" CopyToOutputDirectory="Never" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
+  <!-- The layout of the stream the capture helper writes, which the server counts frames in. -->
+  <ItemGroup>
+    <Compile Include="..\GodotMcp.Capture\FrameStream.cs" Link="Session\FrameStream.cs" />
+  </ItemGroup>
+
   <ItemGroup>
     <InternalsVisibleTo Include="GodotMcp.Tests" />
     <InternalsVisibleTo Include="GodotMcp.IntegrationTests" />

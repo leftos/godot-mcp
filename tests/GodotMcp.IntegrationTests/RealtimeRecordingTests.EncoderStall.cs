@@ -8,21 +8,21 @@ namespace GodotMcp.IntegrationTests;
 
 public sealed partial class RealtimeRecordingTests
 {
-    /// <summary>How long ffmpeg is held suspended over the stop: past the helper's 0.2 s deadline poll and the few frames its pipes hold.</summary>
+    /// <summary>How long ffmpeg is held suspended before the stop: far past the few frames its pipes hold, so the helper's write blocks.</summary>
     private static readonly TimeSpan EncoderStall = TimeSpan.FromSeconds(2.5);
 
-    /// <summary>How long the helper writes into the suspended ffmpeg before the stop: enough frames to fill the pipes and block it.</summary>
-    private static readonly TimeSpan PipesFill = TimeSpan.FromMilliseconds(300);
+    /// <summary>How long ffmpeg stays suspended after the stop is called, so the stop meets a helper still blocked in its write.</summary>
+    private static readonly TimeSpan StallPastTheStop = TimeSpan.FromMilliseconds(300);
 
     /// <summary>
-    /// An encoder that stalls over the stop still makes a clip that lasts to its last frame. ffmpeg is suspended after start
-    /// answers and before stop is called, so the frames the helper writes from then on wait in the pipes until the resume, and
-    /// ffmpeg stamps each with its arrival: the clip holds a frame shown at or after the resume. Its first frame reached
-    /// ffmpeg before start answered, so the clip lasts at least from start's answer to the moment before the resume, two
-    /// moments the test itself observed; a busy machine only delays the frames' arrival, which lengthens the clip.
+    /// An encoder that stalls over the stop still makes a clip that lasts to the stop. ffmpeg is suspended after start answers
+    /// and until after stop is called, so the helper's last frame before the stop is one it wrote as the stall began, and only
+    /// the closing frame it writes at the resume carries the clip on to the stop. The first frame was captured before start
+    /// answered, so the clip lasts at least from start's answer to stop's call, two moments the test itself observed; and the
+    /// length the stop reports is the file's own.
     /// </summary>
     [Fact(Timeout = TestTimeouts.OwnLaunchMs)]
-    public async Task AnEncoderStalledOverTheStopKeepsTheClipToItsLastFrame()
+    public async Task AnEncoderStalledOverTheStopKeepsTheClipToTheStop()
     {
         await LaunchAsync(quiet: false, TestContext.Current.CancellationToken);
         var wall = Stopwatch.StartNew();
@@ -30,24 +30,30 @@ public sealed partial class RealtimeRecordingTests
         TimeSpan started = wall.Elapsed;
         using Process encoder = EncodeProcess();
         Task<JsonNode> stop;
-        TimeSpan resuming;
+        TimeSpan stopping;
         using (EncoderSuspension.Of(encoder))
         {
-            await Task.Delay(PipesFill, Token);
-            stop = MarkAsync("stop");
             await Task.Delay(EncoderStall, Token);
-            resuming = wall.Elapsed;
+            stopping = wall.Elapsed;
+            stop = MarkAsync("stop");
+            await Task.Delay(StallPastTheStop, Token);
         }
 
-        string path = ClipPath(await stop);
+        JsonNode stopped = await stop;
+        string path = ClipPath(stopped);
 
-        double between = (resuming - started).TotalSeconds;
+        double between = (stopping - started).TotalSeconds;
         (double seconds, _, _) = await ProbeClipAsync(path);
         double lastFrameEnd = await LastFrameEndAsync(path);
         Assert.True(
-            seconds >= between - LengthTolerance,
-            FormattableString.Invariant($"the clip lasts {seconds:F3} s, but its last frame ends at {lastFrameEnd:F3} s; start answered and ")
-                + FormattableString.Invariant($"ffmpeg was resumed {between:F3} s apart, so it must last at least {between - LengthTolerance:F3} s")
+            seconds >= between - LengthTolerance && lastFrameEnd >= between - LengthTolerance,
+            FormattableString.Invariant($"the clip lasts {seconds:F3} s and its last frame ends at {lastFrameEnd:F3} s; start answered and ")
+                + FormattableString.Invariant($"stop was called {between:F3} s apart, so both must be at least {between - LengthTolerance:F3} s")
+        );
+        double said = stopped["clip"]!["seconds"]!.GetValue<double>();
+        Assert.True(
+            Math.Abs(said - lastFrameEnd) <= LengthTolerance,
+            FormattableString.Invariant($"stop said the clip lasts {said:F3} s, but its last frame ends at {lastFrameEnd:F3} s")
         );
     }
 

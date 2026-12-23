@@ -41,6 +41,18 @@ public sealed class MinimizedSpansTests
         Assert.Null(spans.Finish(At(6)));
     }
 
+    /// <summary>The clip ends at its deadline, though the ticks went on past it while a stop's deadline was not yet read.</summary>
+    [Fact]
+    public void ASpanOpenedPastTheClipsLengthIsNotReported()
+    {
+        MinimizedSpans spans = new();
+
+        Run(spans, [false, false, true, true]);
+
+        Assert.Null(spans.Finish(At(1)));
+        Assert.Null(spans.Finish(At(6)));
+    }
+
     [Fact]
     public void TwoMinimizesAreTwoSpans()
     {

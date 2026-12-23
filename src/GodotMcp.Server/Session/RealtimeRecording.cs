@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
+using GodotMcp.Capture;
 using GodotMcp.Server.Tools;
 using Microsoft.Extensions.Logging;
 
@@ -105,8 +106,8 @@ internal sealed record RealtimePaths(string Mkv, string Mp4, string Deadline, st
 }
 
 /// <summary>
-/// A real-time recording of a game's window: the capture helper's raw frames copied into ffmpeg, which encodes them into a
-/// Matroska file stamped by the wall clock, until the deadline file the helper reads passes, the window closes or resizes, or
+/// A real-time recording of a game's window: the capture helper's stream copied into ffmpeg, which encodes it into a Matroska
+/// file, each frame at the time the helper captured it, until the deadline file the helper reads passes, the window closes or resizes, or
 /// the game quits. One task owns the end however it comes: ffmpeg finalises the file, it is remuxed to an .mp4 and the
 /// outcome kept, so a stop only moves the deadline to now and waits for it, and no process outlives the recording.
 /// </summary>
@@ -136,7 +137,11 @@ internal sealed partial class RealtimeRecording
     /// <summary>The share of the asked rate below which the clip is warned to repeat frames.</summary>
     private const double LowRateShare = 0.9;
 
-    private const int LastLineCount = 3;
+    /// <summary>
+    /// The log lines a failure quotes: what went wrong and the lines the helper ends every run with after it, which are its
+    /// audio's count or its clip's length, its frame count and that its reader fell behind.
+    /// </summary>
+    private const int LastLineCount = 4;
 
     /// <summary>The Win32 error a file operation fails with when another handle's sharing mode refuses it.</summary>
     private const int SharingViolation = 32;
@@ -161,7 +166,6 @@ internal sealed partial class RealtimeRecording
     private readonly RealtimeEnvironment _environment;
     private readonly RealtimeStart _start;
     private readonly RealtimePipeline _pipeline;
-    private readonly long _frameBytes;
 
     // Why the clip has no audio track though one was asked for, which leads its warnings; null otherwise.
     private readonly string? _audioNote;
@@ -182,7 +186,6 @@ internal sealed partial class RealtimeRecording
     {
         _environment = context.Environment;
         _start = context.Start;
-        _frameBytes = context.FrameBytes;
         _audioNote = context.AudioNote;
         _pipeline = pipeline;
         Paths = context.Paths;
@@ -496,7 +499,7 @@ internal sealed partial class RealtimeRecording
         );
         int? audioPid = audioFailure is null ? start.AudioPid : null;
         string? audioNote = audioFailure is null ? start.AudioWarning : RealtimeAudio.ActivationFailed(audioFailure);
-        StartContext probed = new(environment, start, paths, (long)width * height * 4, audioPid, audioNote);
+        StartContext probed = new(environment, start, paths, audioPid, audioNote);
         (RealtimePipeline pipeline, string encoder, StartContext context) = await StartWithFallbackAsync(probed, chosen, cancellationToken);
         RealtimeStarted started = new(
             paths.Mp4,
@@ -820,13 +823,7 @@ internal sealed partial class RealtimeRecording
             context.Start.Target.Ffmpeg,
             [
                 .. RealtimePipeline.ProgressArguments,
-                .. RealtimeEncode.EncodeArguments(
-                    encoder,
-                    context.Start.Target.Crop,
-                    context.Start.Fps,
-                    context.Paths.Mkv,
-                    audioPipe is null ? null : RealtimeAudio.PipePath(audioPipe)
-                ),
+                .. RealtimeEncode.EncodeArguments(encoder, context.Paths.Mkv, audioPipe is null ? null : RealtimeAudio.PipePath(audioPipe)),
             ],
             context.Paths.Folder,
             context.Paths.FfmpegLog,
@@ -906,7 +903,7 @@ internal sealed partial class RealtimeRecording
     private async Task<RealtimeOutcome> FinishAsync()
     {
         (ToolProcessResult helper, ToolProcessResult ffmpeg) = await _pipeline.FinishAsync();
-        TimeSpan length = _environment.Time.GetElapsedTime(_pipeline.Pump.FirstBytesTimestamp, await _pipeline.HelperEndedAt);
+        TimeSpan length = HelperLength(helper) ?? _environment.Time.GetElapsedTime(_pipeline.Pump.FirstBytesTimestamp, await _pipeline.HelperEndedAt);
         string? deadlineLeft;
         lock (_lock)
         {
@@ -920,6 +917,28 @@ internal sealed partial class RealtimeRecording
         }
 
         return await RemuxAsync(helper, length, deadlineLeft);
+    }
+
+    /// <summary>
+    /// The clip's length by the helper's clock, which stamped its frames; null for the server to measure it when the helper was
+    /// killed, since an earlier try of this start may have left its own line in the log, or when the log has none to read.
+    /// </summary>
+    private TimeSpan? HelperLength(ToolProcessResult helper)
+    {
+        if (helper is not { WasKilled: false, ExitCode: 0 or ResizeExit })
+        {
+            return null;
+        }
+
+        try
+        {
+            return CaptureLength(ReadLog(Paths.CaptureLog));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            // The clip's warning says that the log could not be read.
+            return null;
+        }
     }
 
     /// <summary>
@@ -1023,7 +1042,7 @@ internal sealed partial class RealtimeRecording
 
     private RealtimeClip Clip(TimeSpan length, string path)
     {
-        long frames = _pipeline.Pump.Bytes / _frameBytes;
+        long frames = FrameStream.FramesIn(_pipeline.Pump.Bytes, Started.Width, Started.Height);
         double seconds = length.TotalSeconds;
         double averageFps = seconds > 0 ? frames / seconds : 0;
         return new RealtimeClip(path, Math.Round(seconds, 3), frames, Math.Round(averageFps, 1), Started.Width, Started.Height, Started.Audio);
@@ -1086,6 +1105,15 @@ internal sealed partial class RealtimeRecording
     [GeneratedRegex(@"^godot-mcp-capture: minimized from (\d+\.\d) s to (\d+\.\d) s of the clip\r?$", RegexOptions.Multiline)]
     private static partial Regex MinimizedLine();
 
+    /// <summary>The clip's length as the capture helper's last line about it says; null when the log holds none.</summary>
+    internal static TimeSpan? CaptureLength(string captureLog) =>
+        LengthLine().Matches(captureLog) is [.., { } last]
+            ? TimeSpan.FromSeconds(double.Parse(last.Groups[1].Value, CultureInfo.InvariantCulture))
+            : null;
+
+    [GeneratedRegex(@"^godot-mcp-capture: the clip lasts (\d+\.\d{3}) s\r?$", RegexOptions.Multiline)]
+    private static partial Regex LengthLine();
+
     private static string? Join(string separator, IEnumerable<string?> parts)
     {
         string[] present = [.. parts.OfType<string>()];
@@ -1093,15 +1121,8 @@ internal sealed partial class RealtimeRecording
     }
 
     /// <summary>
-    /// One start's environment, request, files and frame size in bytes, the game process whose sound it records (null for no
+    /// One start's environment, request and files, the game process whose sound it records (null for no
     /// track, as when its audio could not start) and why a track asked for is not recorded.
     /// </summary>
-    private sealed record StartContext(
-        RealtimeEnvironment Environment,
-        RealtimeStart Start,
-        RealtimePaths Paths,
-        long FrameBytes,
-        int? AudioPid,
-        string? AudioNote
-    );
+    private sealed record StartContext(RealtimeEnvironment Environment, RealtimeStart Start, RealtimePaths Paths, int? AudioPid, string? AudioNote);
 }

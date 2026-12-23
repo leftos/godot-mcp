@@ -33,6 +33,18 @@ internal sealed class Deadline
     public static Deadline? FromFile(string path, out string? error) =>
         TryRead(path, out DateTime endUtc, out error) ? new Deadline(path, endUtc) : null;
 
+    /// <summary>The end as last read from the file, which is not when <see cref="EndNow"/> ended the run.</summary>
+    public DateTime EndUtc
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _endUtc;
+            }
+        }
+    }
+
     /// <summary>
     /// True once the end has passed. A file that has gone missing or holds something unreadable keeps the last end it
     /// held: a rewrite caught half-way must not stop a run, and a deleted file must not make one endless.

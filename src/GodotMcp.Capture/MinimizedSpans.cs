@@ -30,10 +30,13 @@ internal sealed class MinimizedSpans
         return Finish(elapsed);
     }
 
-    /// <summary>Closes a span still open at the run's end, at <paramref name="elapsed"/>; null when none is open.</summary>
-    public MinimizedSpan? Finish(TimeSpan elapsed)
+    /// <summary>
+    /// Closes a span still open at the run's end, at <paramref name="length"/>, the clip's length; null when none is open, or
+    /// when the clip ends before the span opened.
+    /// </summary>
+    public MinimizedSpan? Finish(TimeSpan length)
     {
-        MinimizedSpan? closed = _start is { } start && _ticks > 1 ? new MinimizedSpan(start, elapsed) : null;
+        MinimizedSpan? closed = _start is { } start && _ticks > 1 && start < length ? new MinimizedSpan(start, length) : null;
         _start = null;
         _ticks = 0;
         return closed;

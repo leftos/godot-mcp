@@ -13,6 +13,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using ModelContextProtocol;
+using FrameStream = GodotMcp.Capture.FrameStream;
 
 namespace GodotMcp.Tests.Session;
 
@@ -47,6 +48,9 @@ public sealed partial class RealtimeRecordingTests : IDisposable
     /// clip's frames/seconds then drifts past its average fps's 0.2 tolerance.
     /// </summary>
     private const int FramesBeforeStop = 20;
+
+    /// <summary>The helper's line about its clip's length, a length no test runs for.</summary>
+    private const string LengthLine = "godot-mcp-capture: the clip lasts 42.000 s";
 
     private readonly FakeRealtime _fake = new();
 
@@ -172,16 +176,69 @@ public sealed partial class RealtimeRecordingTests : IDisposable
         RealtimeRecording recording = await _fake.StartAsync();
         // The clip's frames are the bytes ffmpeg took, so whole frames is the count the clip reports: waited for on the
         // bytes themselves, however busy the machine is; the recording ending first fails the wait at once.
-        await RegistryHarness.WaitUntilAsync(() => _fake.FfmpegBytes >= FramesBeforeStop * FakeRealtime.FrameBytes, recording.Finished);
+        await RegistryHarness.WaitUntilAsync(() => FramesTaken() >= FramesBeforeStop, recording.Finished);
 
         RealtimeStopped stopped = await recording.StopAsync(Token);
 
         Assert.True(stopped.Clip.Frames > 1, $"only {stopped.Clip.Frames} frames");
         Assert.Equal(_fake.HelperFramesWritten, stopped.Clip.Frames);
-        Assert.Equal(_fake.FfmpegBytes / (FakeRealtime.Width * FakeRealtime.Height * 4), stopped.Clip.Frames);
+        Assert.Equal(FramesTaken(), stopped.Clip.Frames);
         Assert.Equal(FakeRealtime.Width, stopped.Clip.Width);
         Assert.Equal(FakeRealtime.Height, stopped.Clip.Height);
         Assert.Equal(Math.Round(stopped.Clip.Frames / stopped.Clip.Seconds, 1), stopped.Clip.AverageFps, 0.2);
+    }
+
+    [Fact]
+    public async Task TheClipLastsWhatTheHelperSays()
+    {
+        _fake.HelperLines = [LengthLine];
+        RealtimeRecording recording = await _fake.StartAsync();
+
+        RealtimeStopped stopped = await recording.StopAsync(Token);
+
+        Assert.Equal(42, stopped.Clip.Seconds);
+        Assert.Equal(Math.Round(stopped.Clip.Frames / 42.0, 1), stopped.Clip.AverageFps);
+    }
+
+    [Fact]
+    public async Task AResizedClipLastsWhatTheHelperSays()
+    {
+        string warning = await ResizedWarningWithLinesAsync(LengthLine);
+
+        Assert.Contains("the window changed size at 42.0 s; the clip ends there", warning, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// A helper the server killed says no length of its own, so a line in the log, as an earlier try of the same start leaves
+    /// one, is not the clip's.
+    /// </summary>
+    [Fact]
+    public async Task AKilledHelpersClipLastsWhatTheServerMeasured()
+    {
+        _fake.HelperLines = [LengthLine];
+        RealtimeRecording recording = await _fake.StartAsync();
+        RealtimeStopped stopped;
+        // Held open for the whole stop, the deadline file cannot be replaced, so the stop kills the helper instead.
+        using (new FileStream(recording.Paths.Deadline, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            stopped = await recording.StopAsync(Token);
+        }
+
+        Assert.NotNull(_fake.HelperKilledAt);
+        Assert.NotEqual(42, stopped.Clip.Seconds);
+        Assert.True(stopped.Clip.Seconds > 0, $"the clip lasts {stopped.Clip.Seconds} s");
+    }
+
+    [Fact]
+    public void TheClipsLengthIsReadFromTheLastLineThatSaysIt()
+    {
+        string log =
+            "godot-mcp-capture: the clip lasts 0.100 s\r\n"
+            + "godot-mcp-capture: 3 frames in 0.1 s (30.0 fps of 30)\r\n"
+            + "godot-mcp-capture: the clip lasts 12.345 s\r\n";
+
+        Assert.Equal(TimeSpan.FromSeconds(12.345), RealtimeRecording.CaptureLength(log));
+        Assert.Null(RealtimeRecording.CaptureLength("godot-mcp-capture: 40 frames in 2.0 s (20.0 fps of 20)\r\n"));
     }
 
     [Fact]
@@ -530,7 +587,7 @@ public sealed partial class RealtimeRecordingTests : IDisposable
 
         SessionException refused = await Assert.ThrowsAsync<SessionException>(() => _fake.StartAsync());
 
-        Assert.Equal(FakeRealtime.FrameBytes, _fake.FfmpegBytes);
+        Assert.Equal(FakeRealtime.FirstWriteBytes, _fake.FfmpegBytes);
         Assert.DoesNotContain("before its first frame", refused.Message, StringComparison.Ordinal);
         Assert.Contains("after its first frame, before ffmpeg opened its encoder", refused.Message, StringComparison.Ordinal);
         Assert.Contains("godot-mcp-capture: 1 frames in 2.6 s (0.4 fps of 30)", refused.Message, StringComparison.Ordinal);
@@ -887,6 +944,9 @@ public sealed partial class RealtimeRecordingTests : IDisposable
         Assert.True(!lowRate.Success || lowRate.Index > at, $"the minimized warning does not precede the low-rate warning: {warning}");
     }
 
+    /// <summary>The whole frames in the bytes ffmpeg took.</summary>
+    private long FramesTaken() => FrameStream.FramesIn(_fake.FfmpegBytes, FakeRealtime.Width, FakeRealtime.Height);
+
     private static string LogNamedIn(string message) =>
         SeeLog().Match(message) is { Success: true } match
             ? match.Groups[1].Value
@@ -917,7 +977,11 @@ internal sealed class FakeRealtime : IDisposable
     public const int Width = 64;
     public const int Height = 32;
     public const long Hwnd = 4242;
-    public const long FrameBytes = Width * Height * 4;
+    public const int FrameBytes = Width * Height * 4;
+
+    /// <summary>The helper's first write: its stream's header and the first frame's record.</summary>
+    public static readonly long FirstWriteBytes = FrameStream.HeaderLength + FrameStream.RecordOverhead + FrameBytes;
+
     public const string ExpectedHelper = @"C:\server\capture\godot-mcp-capture.exe";
 
     /// <summary>The line a probe whose process-loopback audio cannot start writes last, when <see cref="AudioActivationFails"/>.</summary>
@@ -1122,7 +1186,7 @@ internal sealed class FakeRealtime : IDisposable
     public ToolProcessRequest EncodeRequest(string mkv) =>
         new(
             Ffmpeg.Path!,
-            RealtimeEncode.EncodeArguments(RealtimeEncode.Libx264, Target(Ffmpeg.Path!).Crop, 30, mkv, audioPipe: null),
+            RealtimeEncode.EncodeArguments(RealtimeEncode.Libx264, mkv, audioPipe: null),
             ProjectDir,
             Path.Combine(ProjectDir, "ffmpeg.log"),
             TimeSpan.FromMinutes(1)
@@ -1338,12 +1402,9 @@ internal sealed class FakeFfmpeg : IRealtimeProcess
     public FakeFfmpeg(FakeRealtime owner, ToolProcessRequest request, bool failAtStart)
     {
         _progress = new AnonymousPipeClientStream(PipeDirection.Out, _progressReader.ClientSafePipeHandle);
-        List<string> arguments = [.. request.Arguments];
-        string[] size = arguments[arguments.IndexOf("-video_size") + 1].Split('x');
-        long frameBytes = long.Parse(size[0], CultureInfo.InvariantCulture) * long.Parse(size[1], CultureInfo.InvariantCulture) * 4;
         File.WriteAllText(request.Arguments[^1], "");
         StandardInput = new CountingSink(
-            frameBytes,
+            FakeRealtime.FirstWriteBytes,
             () => failAtStart ? FailAtStart(request) : owner.FfmpegHoldsEncoder || OpenEncoder(request),
             owner.CountFfmpegBytes,
             () =>
@@ -1427,7 +1488,7 @@ internal sealed class FakeFfmpeg : IRealtimeProcess
     /// ffmpeg's stdin: counts what is written, calls the first-frame handler once a whole frame is in, and from then on
     /// refuses what is written as a pipe ffmpeg has closed when the handler says the encoder failed; closing it ends ffmpeg.
     /// </summary>
-    private sealed class CountingSink(long frameBytes, Func<bool> firstFrame, Action<int> counted, Action closed) : Stream
+    private sealed class CountingSink(long firstFrameBytes, Func<bool> firstFrame, Action<int> counted, Action closed) : Stream
     {
         private int _closed;
         private long _total;
@@ -1465,7 +1526,7 @@ internal sealed class FakeFfmpeg : IRealtimeProcess
             counted(count);
             long before = _total;
             _total += count;
-            if (before < frameBytes && _total >= frameBytes)
+            if (before < firstFrameBytes && _total >= firstFrameBytes)
             {
                 _broken = !firstFrame();
             }
@@ -1484,8 +1545,9 @@ internal sealed class FakeFfmpeg : IRealtimeProcess
 }
 
 /// <summary>
-/// The capture helper's stand-in: blank frames into a pipe every frame interval (none when silent) until its deadline file
-/// names a time past, or until its frame limit, when it exits with the test's status; a reader that goes away ends it with 8.
+/// The capture helper's stand-in: its stream's header, then blank frames' records into a pipe every frame interval
+/// (none when silent) until its deadline file names a time past, or until its frame limit, when it exits with the test's
+/// status; a reader that goes away ends it with 8.
 /// </summary>
 internal sealed class FakeHelper : IRealtimeProcess
 {
@@ -1559,7 +1621,8 @@ internal sealed class FakeHelper : IRealtimeProcess
 
                 if (!_owner.HelperSilent)
                 {
-                    await _writer.WriteAsync(frame, _killed.Token);
+                    byte[] header = written == 0 ? FrameStream.Header(FakeRealtime.Width, FakeRealtime.Height, 30) : [];
+                    await _writer.WriteAsync((byte[])[.. header, .. FrameStream.RecordPrefix(written, frame.Length), .. frame], _killed.Token);
                     written++;
                     _owner.CountHelperFrame();
                 }

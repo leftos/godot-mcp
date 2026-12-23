@@ -12,27 +12,7 @@ public sealed class RealtimeEncodeTests
     private const string Mp4 = @"C:\Games\Probe\.godot\godot-mcp\recordings\20261009-120000-000-Probe-realtime.mp4";
     private const string AudioPipe = @"\\.\pipe\godot-mcp-audio-0123456789abcdef0123456789abcdef";
 
-    /// <summary>The spike's crop; 1280x720 is already even, so the encode's stream size is the crop's own.</summary>
-    private static readonly PixelRect Crop = new(1, 31, 1280, 720);
-
-    private static readonly string[] Input =
-    [
-        "-hide_banner",
-        "-v",
-        "error",
-        "-use_wallclock_as_timestamps",
-        "1",
-        "-f",
-        "rawvideo",
-        "-pix_fmt",
-        "bgra",
-        "-video_size",
-        "1280x720",
-        "-framerate",
-        "30",
-        "-i",
-        "-",
-    ];
+    private static readonly string[] Input = ["-hide_banner", "-v", "error", "-fpsprobesize", "0", "-f", "matroska", "-i", "-"];
 
     /// <summary>The helper's audio, 48 kHz stereo s16le on its pipe, read after the video and encoded to AAC.</summary>
     private static readonly string[] AudioInput = ["-f", "s16le", "-ar", "48000", "-ac", "2", "-i", AudioPipe, "-c:a", "aac", "-b:a", "192k"];
@@ -71,7 +51,7 @@ public sealed class RealtimeEncodeTests
     [InlineData(RealtimeEncode.HevcNvenc)]
     public void NvencTakesBgraWithoutAPixelFormatOrBFrames(string encoder)
     {
-        List<string> arguments = RealtimeEncode.EncodeArguments(encoder, Crop, 30, Mkv, audioPipe: null);
+        List<string> arguments = RealtimeEncode.EncodeArguments(encoder, Mkv, audioPipe: null);
 
         Assert.Equal([.. Input, "-c:v", encoder, "-bf", "0", .. Tail], arguments);
     }
@@ -79,7 +59,7 @@ public sealed class RealtimeEncodeTests
     [Fact]
     public void LibxFourSixFourUsesUltrafastAndYuvFourTwoZero()
     {
-        List<string> arguments = RealtimeEncode.EncodeArguments(RealtimeEncode.Libx264, Crop, 30, Mkv, audioPipe: null);
+        List<string> arguments = RealtimeEncode.EncodeArguments(RealtimeEncode.Libx264, Mkv, audioPipe: null);
 
         Assert.Equal([.. Input, "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", .. Tail], arguments);
     }
@@ -87,24 +67,21 @@ public sealed class RealtimeEncodeTests
     [Fact]
     public void HFourMfUsesYuvFourTwoZero()
     {
-        List<string> arguments = RealtimeEncode.EncodeArguments(RealtimeEncode.H264Mf, Crop, 30, Mkv, audioPipe: null);
+        List<string> arguments = RealtimeEncode.EncodeArguments(RealtimeEncode.H264Mf, Mkv, audioPipe: null);
 
         Assert.Equal([.. Input, "-c:v", "h264_mf", "-pix_fmt", "yuv420p", .. Tail], arguments);
     }
 
     [Fact]
-    public void AllEncodersUseWallClockTimestampsAndVfr()
+    public void NoEncoderUsesWallClockTimestampsAndAllUseVfr()
     {
         foreach (string encoder in AllEncoders)
         {
-            List<string> arguments = RealtimeEncode.EncodeArguments(encoder, Crop, 30, Mkv, audioPipe: null);
-            int input = arguments.IndexOf("-i");
-            int wallClock = arguments.IndexOf("-use_wallclock_as_timestamps");
+            List<string> arguments = RealtimeEncode.EncodeArguments(encoder, Mkv, AudioPipe);
             int fpsMode = arguments.IndexOf("-fps_mode");
 
-            Assert.InRange(wallClock, 0, input - 1);
-            Assert.Equal("1", arguments[wallClock + 1]);
-            Assert.True(fpsMode > input, $"{encoder}: -fps_mode is not an output option");
+            Assert.DoesNotContain("-use_wallclock_as_timestamps", arguments);
+            Assert.True(fpsMode > arguments.LastIndexOf("-i"), $"{encoder}: -fps_mode is not an output option");
             Assert.Equal("vfr", arguments[fpsMode + 1]);
         }
     }
@@ -116,8 +93,8 @@ public sealed class RealtimeEncodeTests
     [InlineData(RealtimeEncode.H264Mf)]
     public void TheAudioPipeIsASecondInputEncodedToAac(string encoder)
     {
-        List<string> without = RealtimeEncode.EncodeArguments(encoder, Crop, 30, Mkv, audioPipe: null);
-        List<string> with = RealtimeEncode.EncodeArguments(encoder, Crop, 30, Mkv, AudioPipe);
+        List<string> without = RealtimeEncode.EncodeArguments(encoder, Mkv, audioPipe: null);
+        List<string> with = RealtimeEncode.EncodeArguments(encoder, Mkv, AudioPipe);
 
         Assert.Equal([.. Input, .. AudioInput, .. without.Skip(Input.Length)], with);
         Assert.DoesNotContain("s16le", without);
@@ -126,37 +103,11 @@ public sealed class RealtimeEncodeTests
     }
 
     [Fact]
-    public void WallClockTimestampsStayOnTheVideoInputOnly()
-    {
-        foreach (string encoder in AllEncoders)
-        {
-            List<string> arguments = RealtimeEncode.EncodeArguments(encoder, Crop, 30, Mkv, AudioPipe);
-
-            Assert.Single(arguments, argument => argument == "-use_wallclock_as_timestamps");
-            Assert.True(
-                arguments.IndexOf("-use_wallclock_as_timestamps") < arguments.IndexOf("-i"),
-                $"{encoder}: wall-clock stamps after the video input"
-            );
-            Assert.Equal(AudioPipe, arguments[arguments.LastIndexOf("-i") + 1]);
-        }
-    }
-
-    // The caller passes the crop, never a size of its own, so an odd crop cannot reach ffmpeg as an odd stream size.
-    [Fact]
-    public void AnOddCropIsEncodedAtItsEvenSize()
-    {
-        List<string> arguments = RealtimeEncode.EncodeArguments(RealtimeEncode.Libx264, new PixelRect(1, 31, 641, 359), 60, Mkv, audioPipe: null);
-
-        Assert.Equal(["-hide_banner", "-v", "error", "-use_wallclock_as_timestamps", "1", "-f", "rawvideo", "-pix_fmt", "bgra"], arguments.Take(9));
-        Assert.Equal(["-video_size", "642x360", "-framerate", "60", "-i", "-"], arguments.Skip(9).Take(6));
-    }
-
-    [Fact]
     public void NoNostdinIsPassedBecauseTheVideoComesOnStdin()
     {
         foreach (string encoder in AllEncoders)
         {
-            List<string> arguments = RealtimeEncode.EncodeArguments(encoder, Crop, 30, Mkv, audioPipe: null);
+            List<string> arguments = RealtimeEncode.EncodeArguments(encoder, Mkv, audioPipe: null);
 
             Assert.DoesNotContain("-nostdin", arguments);
             Assert.Equal("-", arguments[arguments.IndexOf("-i") + 1]);

@@ -408,8 +408,9 @@ public sealed partial class RealtimeRecordingTests : IAsyncDisposable
             FormattableString.Invariant($"the helper says it captured for {ran} s; with maxSeconds {MaxSeconds} counted from its first frame, ")
                 + FormattableString.Invariant($"it must capture for at least {MaxSeconds} s; the helper said: {said}")
         );
-        // The first frame goes out before the helper's timer starts, and a tick the helper missed fires once when it catches up.
-        double most = fps * (MaxSeconds + startTook + DeadlinePollSeconds) + 2;
+        // The first frame goes out before the helper's timer starts, a tick the helper missed fires once when it catches up, and
+        // the closing frame carries the clip to its end.
+        double most = fps * (MaxSeconds + startTook + DeadlinePollSeconds) + 3;
         Assert.True(
             frames <= most,
             FormattableString.Invariant($"the helper wrote {frames} frames at {fps} fps; start took {startTook:F3} s and maxSeconds is ")

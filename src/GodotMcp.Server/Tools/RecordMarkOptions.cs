@@ -8,8 +8,8 @@ namespace GodotMcp.Server.Tools;
 /// </summary>
 internal sealed record RecordMarkOptions(
     [property: Description(
-        "Frames a second the capture takes, 1 to 60; 30 by default. Each frame is stamped with the time it arrived, so a busy "
-            + "machine repeats frames rather than shortening the clip."
+        "Frames a second the capture takes, 1 to 60; 30 by default. Each frame is stamped with the time it was captured, so a "
+            + "busy machine repeats frames rather than shortening the clip."
     )]
         int? Fps = null,
     [property: Description(
