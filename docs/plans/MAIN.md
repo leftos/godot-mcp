@@ -5,8 +5,8 @@
 ## Do first
 
 - [!] GMCP-592 Find the unit test that flaked in CI run 42982648818 · release vNext — Urgent · Singles
-- [/] GMCP-661 run_scratches: step shots cannot be kept past the 20-folder prune · release vNext — High · Singles
 - [!] GMCP-657 attach_script: saving an .xscn rewrites the whole file with uids and unique ids · release vNext — High · Singles
+- [ ] GMCP-665 Support Godot 4.8 · release vNext — High · Singles
 
 ## Ideas from the survey and the projects
 
@@ -81,7 +81,7 @@
 - [ ] GMCP-529 Session exit hardening: no process-lock reads under the registry locks, and the restart-after-exit window
 - [ ] GMCP-630 list_sessions holders view: judge an unreadable owner entry as the release does
 
-### Scratch runner (12/22 done)
+### Scratch runner (13/22 done)
 - [ ] GMCP-149 Keep run_scratches' exit lines as short as a failing step's
 - [ ] GMCP-204 run_scratches until: clearer refusals for raw JSON errors, output/uiChanged kinds, and a paused tree
 - [ ] GMCP-316 run_scratches steps: the bridge's PlayStep refusal form, a duplicate map key, the options summary
@@ -118,14 +118,13 @@
 - [ ] GMCP-258 Decide whether wait_for stable watches a Control's carried root-viewport rect
 - [ ] GMCP-514 wait_for: wait on a C# member a Godot Expression cannot read
 
-### Recording and clips (1/13 done)
+### Recording and clips (2/13 done)
 - [ ] GMCP-166 Real-time recording with the display off records a flat frame without saying why
 - [ ] GMCP-116 Find whether a real-time recording's helper and ffmpeg stretch load-adjusted waits
 - [ ] GMCP-152 Give GodotSession a run-launch seam so unit tests pin restart's capture-before-quit order
 - [ ] GMCP-195 Record a cursor action log beside every clip
 - [ ] GMCP-238 Replace the deadline file's move retry with a POSIX-semantics rename
 - [ ] GMCP-320 Capture helper: make its other wall-clock waits outlast the server's load-adjusted ones
-- [/] GMCP-321 A real-time clip's timeline shrinks when a starved ffmpeg reads frames late · release vNext
 - [ ] GMCP-345 Server shutdown never cuts a Movie Maker recording's clips
 - [ ] GMCP-360 Server exit: a clip delivery already copying across volumes when the exit begins can leave its temp
 - [ ] GMCP-370 record_mark and wait_for then.record: a mark on a recording whose run ended is reported as placed
@@ -187,10 +186,7 @@
 - [ ] GMCP-635 Scratch runner: let a slowed but correct game pass its paced steps and untils with a stall guard on the game's clock · release vNext+1
 - [ ] GMCP-636 validate shaders: include-path case, uid includes, a scene's shader errors twice, and preprocessor hints · release vNext+1
 - [ ] GMCP-637 batch_drive: CancelledEntry takes 6 positional parameters, over the limit of 5 · release vNext
-- [/] GMCP-639 stop_project re-stop: a process-list miss after the held handle proved the game present counts it as gone · release vNext
 - [ ] GMCP-640 run.ps1 format-check skips the C# line-length check that prek runs · release vNext
-- [ ] GMCP-643 scratch itest group runs at 272 s of its 300 s ceiling after the stop's silence wait moved to a minute in the harness · release vNext
-- [/] GMCP-644 itest harness: give the stop's silence wait its minute under production graces too, and the 2 s only to stuck-on-purpose tests · release vNext
 - [ ] GMCP-645 stop_project re-stop: keep a refused leftover's wait-rights handle through the wait instead of reopening it by pid · release vNext
 - [ ] GMCP-646 prepare off: stop running the stale-assembly check on scratch scenes' and the preview's own launches · release vNext+1
 - [ ] GMCP-650 run_scratches: read capture.steps number tokens as options.steps does (3.0 is step 3)
@@ -199,7 +195,14 @@
 - [ ] GMCP-660 Make run.ps1 format and format-check agree on dotnet-format style · release vNext
 - [ ] GMCP-663 Launcher: name the install command when the pointer or its server is missing
 - [ ] GMCP-664 Refuse a relative projectPath instead of resolving it against the server's working folder
-- [ ] GMCP-665 Support Godot 4.8 · release vNext
+- [!] GMCP-667 Run gdtest and the integration tests on a chosen Godot version, 4.7.2 or 4.8 (sub-issue of GMCP-665) · release vNext
+- [ ] GMCP-668 C# tools on Godot 4.8: the helper loader accepts GodotSharp 4.8 (sub-issue of GMCP-665) · release vNext
+- [ ] GMCP-669 Stop a Godot 4.8 import from upgrading a 4.7 game's .csproj (sub-issue of GMCP-665) · release vNext
+- [ ] GMCP-670 Stop: find the processes a 4.8 game started, which now outlive its console wrapper (sub-issue of GMCP-665) · release vNext
+- [ ] GMCP-672 Scroll by pan and a parked quiet window on Godot 4.8 (sub-issue of GMCP-665) · release vNext
+- [ ] GMCP-674 Item targets in a right-to-left ItemList on Godot 4.8 aim at the wrong place (sub-issue of GMCP-665) · release vNext
+- [ ] GMCP-676 Files saved by Godot 4.8 hold Object(...) values over several lines: check every line-based reader (sub-issue of GMCP-665) · release vNext
+- [ ] GMCP-677 Say Godot 4.7 and 4.8 are supported: messages, README, skill and decisions (sub-issue of GMCP-665) · release vNext
 - [ ] GMCP-666 Scratch command line: --capture-folder to keep step shots, as options.capture.folder does
 
 ## Docs
@@ -211,3 +214,7 @@
 - [ ] GMCP-410 Create docs/agents/orchestrator.md and move the profile's orchestration rules into it (CC-567)
 - [ ] GMCP-411 Durable docs: drop counts and this repo's path:line references, pointing by symbol, heading or test name
 - [ ] GMCP-651 Docs: split the Markdown lines over 500 characters
+
+## Design files
+
+- [godot-4.8.md](godot-4.8.md) — GMCP-665
