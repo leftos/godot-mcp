@@ -7,18 +7,23 @@ extends RefCounted
 ## unique_id=, which it has only when the original had it, with the original's value; an added
 ## section keeps the unique_id the saver gave it.
 ##
-## A section is a line opening [gd_scene, [ext_resource, [sub_resource, [node, [connection or
-## [editable and every line up to the next such line, blank lines included. Sections are matched
-## by key: an ext_resource by its path, a node by its parent and name (the root by having no
-## parent), a connection by its signal, from, to and method, an editable by its path, and a
-## sub_resource by its canonical form and its place among the sub_resources with that form, in
-## file order, since its id is the saver's and equal resources are common. Two sections compare
-## by their canonical form: the tag line without unique_id=, id= and uid=, the property lines
-## sorted, and each ExtResource("<id>") or SubResource("<id>") replaced by what it names. An
-## original node a move carried, and its connections and editable section, are keyed by the paths
-## it has in saved (renames), so they match their saved sections; a carried node's changed section
-## keeps its original lines in their order, only the tag line and the lines whose value changed
-## taken from saved (_carried_lines).
+## A section runs from a line opening [gd_scene, [ext_resource, [sub_resource, [node, [connection
+## or [editable up to the next such line, blank lines included; a line inside a string opens none.
+## Its tag runs to the bracket that closes it, which can be lines further on, and a property to the
+## next "<name> =" line outside every string and bracket, since a value can span lines: Godot 4.7
+## writes an Object(...) on one line and a line break after it (4.7.2 core/variant/
+## variant_parser.cpp L2215-2235), 4.8 one property a line (4.8 variant_parser.cpp L2084-2109).
+## Strings and comments are told from the rest by mask_of. Sections are matched by key: an
+## ext_resource by its path, a node by its parent and name (the root by having no parent), a
+## connection by its signal, from, to and method, an editable by its path, and a sub_resource by
+## its canonical form and its place among the sub_resources with that form, in file order, since
+## its id is the saver's and equal resources are common. Two sections compare by their canonical
+## form: the tag without unique_id=, id= and uid=, the properties sorted, both without the white
+## space outside strings, so that layout alone is no change, and each ExtResource("<id>") or
+## SubResource("<id>") replaced by what it names. An original node a move carried, and its
+## connections and editable section, are keyed by the paths it has in saved (renames), so they match
+## their saved sections; a carried node's changed section keeps its original properties in their
+## order, only the tag and the properties whose value changed taken from saved (_carried_lines).
 
 ## The tags that open a section.
 const OPENERS: Array[String] = [
@@ -30,18 +35,41 @@ const SUB_KIND := "sub_resource"
 ## A reference's function name, by the kind of the section it names.
 const REFERENCE_OF := {"ext_resource": "ExtResource", "sub_resource": "SubResource"}
 
+## A string, its escapes included. Possessive, so a long one cannot backtrack.
+const STRING_PATTERN := '"(?:[^"\\\\]++|\\\\.)*+"'
+## A string or a comment, whose text is no part of the file's structure.
+const OPAQUE_PATTERN := STRING_PATTERN + "|;[^\n]*+"
+
+static var _opaque := RegEx.create_from_string("(?s)" + OPAQUE_PATTERN)
+## White space outside strings and comments; group 1 is a string or comment, to be kept.
+static var _layout := RegEx.create_from_string("(?s)(%s)|\\s++" % OPAQUE_PATTERN)
 ## ExtResource("<id>") or SubResource("<id>"): the function, then the id.
 static var _reference := RegEx.create_from_string(
 	'(ExtResource|SubResource)\\(\\s*"([^"]*)"\\s*\\)'
 )
-## The tag attributes the saver writes or renumbers on its own.
+## The tag attributes the saver writes or renumbers on its own; group 1 is a string, to be kept.
 static var _saver_attribute := RegEx.create_from_string(
-	' (?:unique_id=-?\\d+|id="[^"]*"|uid="[^"]*")'
+	'(?s)(%s)|\\s(?:unique_id=-?\\d+|id="[^"]*"|uid="[^"]*")' % STRING_PATTERN
 )
-## A node tag line's unique_id attribute, with the space before it.
-static var _unique_id := RegEx.create_from_string(" unique_id=-?\\d+")
-## The start of a property line: a name, then " = ".
-static var _property_start := RegEx.create_from_string("^[A-Za-z_][^\\s=]*\\s*=")
+## The attributes _quoted has read, by name: each the pattern of _attribute.
+static var _quoted_attributes: Dictionary = {}
+## A node tag's unique_id attribute, with the space before it, as group 1.
+static var _unique_id := _attribute("unique_id=-?\\d+")
+## What _entries walks a mask by: the start of a property line (a name, quoted or not, then "="),
+## or a bracket, which is group 1. A name can start with a digit (4.7.2 tile_set.cpp L4984-4987)
+## and is quoted when it holds a space or "=" (property_name_encode, 4.7.2 ustring.cpp
+## L5053-5064). Either takes in the innermost bracket pairs that follow it on its line, so that a
+## value like Vector2(1, 2) is no step of its own.
+static var _entry_step := RegEx.create_from_string(
+	(
+		'(?m)(?:^(?:[^\\s"\\[\\]=;][^\\s=]*|"[^"]*")\\s*=|([\\[\\](){}]))'
+		+ "(?:[^\\n\\[\\](){}]*+[\\[({][^\\[\\](){}]*+[\\])}])*+"
+	)
+)
+## A bracket or a line break in a mask.
+static var _bracket_or_break := RegEx.create_from_string("[\\[\\](){}\\n]")
+## The name a property entry opens with: a whole string, else what stands before the "=".
+static var _name := RegEx.create_from_string("(?s)^(?:%s|[^=]*)" % STRING_PATTERN)
 static var _load_steps := RegEx.create_from_string(" load_steps=\\d+")
 
 
@@ -53,17 +81,18 @@ static var _load_steps := RegEx.create_from_string(" load_steps=\\d+")
 ## sections are keyed by the paths renames gives (_parse), so a carried node's sections match its
 ## saved ones and a new node at a path a carried node left is new.
 static func splice(original: String, saved: String, renames: Dictionary) -> Dictionary:
-	if original.contains("\r\n"):
+	var crlf: bool = original.contains("\r\n")
+	if crlf:
 		saved = saved.replace("\r\n", "\n").replace("\n", "\r\n")
-	var before: Dictionary = _parse(original, renames)
-	var after: Dictionary = _parse(saved, {})
+	var before: Dictionary = _parse(original, renames, crlf)
+	var after: Dictionary = _parse(saved, {}, crlf)
 	for doc: Dictionary in [before, after]:
 		if not doc["error"].is_empty():
 			return {"fallback": doc["error"]}
 	var built: Dictionary = _build(before, after)
 	if built.has("fallback"):
 		return built
-	var failure: String = self_check(built["text"], saved)
+	var failure: String = _difference(_parse(built["text"], {}, crlf), after)
 	return {"fallback": failure} if not failure.is_empty() else built
 
 
@@ -72,8 +101,12 @@ static func splice(original: String, saved: String, renames: Dictionary) -> Dict
 ## spliced sharing a unique_id; else what differs. Both are texts after the edit, so their paths
 ## need no map.
 static func self_check(spliced: String, saved: String) -> String:
-	var mine: Dictionary = _parse(spliced, {})
-	var theirs: Dictionary = _parse(saved, {})
+	var crlf: bool = spliced.contains("\r\n")
+	return _difference(_parse(spliced, {}, crlf), _parse(saved, {}, crlf))
+
+
+## self_check on the two texts parsed.
+static func _difference(mine: Dictionary, theirs: Dictionary) -> String:
 	for doc: Dictionary in [mine, theirs]:
 		if not doc["error"].is_empty():
 			return doc["error"]
@@ -108,16 +141,34 @@ static func _forms(doc: Dictionary) -> Dictionary:
 	return forms
 
 
+## text with every character inside a string (its quotes kept) or a comment (its ";" kept) replaced
+## by "x", so that a line break, bracket, quote, ";" or "=" left in it is one of the file's own
+## structure. It is as long as text, so a position in it is one in text. A quote that never closes
+## hides nothing.
+static func mask_of(text: String) -> String:
+	var parts: PackedStringArray = []
+	var at: int = 0
+	for found: RegExMatch in _opaque.search_all(text):
+		var start: int = found.get_start() + 1
+		var end: int = found.get_end() - (1 if text[start - 1] == '"' else 0)
+		parts.append(text.substr(at, start - at))
+		parts.append("x".repeat(end - start))
+		at = end
+	parts.append(text.substr(at))
+	return "".join(parts)
+
+
 ## The sections of a scene's text in order, each {kind, content, sep}: content its lines up to its
 ## last non-blank one with that line's ending, sep the blank lines after it. kind is "" for a first
 ## section that opens with no known tag.
 static func sections_of(text: String) -> Array[Dictionary]:
+	var mask: String = mask_of(text)
 	var starts: Array[int] = [0]
-	var at: int = text.find("\n")
+	var at: int = mask.find("\n[")
 	while at >= 0:
-		if not _kind_of(text.substr(at + 1, 16)).is_empty():
+		if not _kind_of(mask.substr(at + 1, 16)).is_empty():
 			starts.append(at + 1)
-		at = text.find("\n", at + 1)
+		at = mask.find("\n[", at + 1)
 	var sections: Array[Dictionary] = []
 	for index in starts.size():
 		var end: int = starts[index + 1] if index + 1 < starts.size() else text.length()
@@ -145,11 +196,12 @@ static func _section(raw: String) -> Dictionary:
 
 ## text parsed: {sections, by_key: {key: section}, ids: {kind: {id: section}}, canons: {id: canon},
 ## occurrences: {sub_resource key: count}, visiting, renames, sources (renames inverted, built once
-## for every key, sources_of), error}; each section gains its head (tag line), id, canon, key and
-## renamed. A node whose path renames holds is keyed by the path renames gives it, and is renamed;
-## a connection's from and to and an editable's path go through renames too. error is "" or why
-## the text cannot be spliced.
-static func _parse(text: String, renames: Dictionary) -> Dictionary:
+## for every key, sources_of), error}; each section gains its head (its tag), entries (_entries),
+## id, canon, key and renamed. With crlf a "\r\n" in either reads as "\n", since splice gave the
+## saved text the original's line endings. A node whose path renames holds is keyed by the path
+## renames gives it, and is renamed; a connection's from and to and an editable's path go through
+## renames too. error is "" or why the text cannot be spliced.
+static func _parse(text: String, renames: Dictionary, crlf: bool) -> Dictionary:
 	var doc: Dictionary = {
 		"sections": sections_of(text),
 		"by_key": {},
@@ -165,15 +217,15 @@ static func _parse(text: String, renames: Dictionary) -> Dictionary:
 		doc["error"] = "the file does not start with a [gd_scene] tag"
 		return doc
 	for section: Dictionary in doc["sections"]:
+		section.merge(_split(_unix(section["content"]) if crlf else section["content"]))
 		_index(section, doc)
 	for section: Dictionary in doc["sections"]:
 		_key(section, doc)
 	return doc
 
 
-## Gives section its head and id, and lists a resource section under its id in doc.
+## Gives section its id, and lists a resource section under its id in doc.
 static func _index(section: Dictionary, doc: Dictionary) -> void:
-	section["head"] = _lines_of(section["content"])[0]
 	section["id"] = _quoted(section["head"], "id")
 	var kind: String = section["kind"]
 	if not doc["ids"].has(kind):
@@ -245,7 +297,7 @@ static func sources_of(renames: Dictionary) -> Dictionary:
 	return sources
 
 
-## {key, renamed} of the node section whose tag line is head: keyed by its parent and name, or, for
+## {key, renamed} of the node section whose tag is head: keyed by its parent and name, or, for
 ## a node whose path renames holds (renamed), by the parent and name of the path renames gives it;
 ## the root by having no parent; a displaced node (is_displaced) by a key no saved section has.
 static func _node_key(head: String, renames: Dictionary, sources: Dictionary) -> Dictionary:
@@ -270,7 +322,7 @@ static func _moved_path(path: String, renames: Dictionary) -> String:
 	return renames.get(path, path)
 
 
-## The key of the connection section whose tag line is head: its signal, from, to and method, from
+## The key of the connection section whose tag is head: its signal, from, to and method, from
 ## and to taken through renames; when from or to is displaced (is_displaced), one no saved section
 ## has, with from and to as head writes them, so two such connections keep keys of their own.
 static func _connection_key(head: String, renames: Dictionary, sources: Dictionary) -> String:
@@ -286,7 +338,7 @@ static func _connection_key(head: String, renames: Dictionary, sources: Dictiona
 	return "%s signal=%s from=%s to=%s method=%s" % fields
 
 
-## The key of the editable section whose tag line is head: its path taken through renames, or one
+## The key of the editable section whose tag is head: its path taken through renames, or one
 ## no saved section has when the path is displaced (is_displaced).
 static func _editable_key(head: String, renames: Dictionary, sources: Dictionary) -> String:
 	var path: String = _quoted(head, "path")
@@ -295,14 +347,39 @@ static func _editable_key(head: String, renames: Dictionary, sources: Dictionary
 	return "editable path=" + _moved_path(path, renames)
 
 
-## section's canonical form: its tag line without the saver's attributes, then its property lines
-## sorted, each reference replaced by what it names.
+## section's canonical form: its tag without the saver's attributes, then its properties sorted,
+## each without its layout (_compact) and each reference replaced by what it names.
 static func _canon(section: Dictionary, doc: Dictionary) -> String:
-	var lines: PackedStringArray = _lines_of(section["content"])
-	var head: String = _saver_attribute.sub(lines[0], "", true)
-	var entries: PackedStringArray = _entries(lines.slice(1))
+	var head: String = _saver_attribute.sub(section["head"], "$1", true)
+	var entries: PackedStringArray = []
+	for entry: String in section["entries"]:
+		entries.append(_compact(entry))
 	entries.sort()
-	return _resolve(head + "\n" + "\n".join(entries), doc)
+	return _resolve(_layout.sub(head, "$1", true) + "\n" + "\n".join(entries), doc)
+
+
+## entry, a property, without the white space outside strings, but for one line break where it has
+## some outside every bracket too, so that no two lines run together into another meaning.
+static func _compact(entry: String) -> String:
+	entry = entry.strip_edges()
+	if not entry.contains("\n"):
+		return _layout.sub(entry, "$1", true)
+	var lines: PackedStringArray = []
+	var depth: int = 0
+	var at: int = 0
+	for found: RegExMatch in _bracket_or_break.search_all(mask_of(entry)):
+		if found.get_string() != "\n":
+			depth = _depth_after(depth, found.get_string())
+		elif depth == 0:
+			lines.append(_layout.sub(entry.substr(at, found.get_start() - at), "$1", true))
+			at = found.get_end()
+	lines.append(_layout.sub(entry.substr(at), "$1", true))
+	return "\n".join(Array(lines).filter(func(line: String) -> bool: return not line.is_empty()))
+
+
+## The bracket depth after bracket, never under 0.
+static func _depth_after(depth: int, bracket: String) -> int:
+	return maxi(depth + (1 if "[({".contains(bracket) else -1), 0)
 
 
 ## The canonical form of the sub_resource with id id, once per id; "" with doc.error set for an id
@@ -346,26 +423,53 @@ static func _named(function: String, id: String, doc: Dictionary) -> String:
 	return "ExtResource{%s}" % _quoted(ext["head"], "path")
 
 
-## lines grouped into properties: a line that starts "<name> =" opens one, and every line up to the
-## next such line (a value written over several lines) belongs to it.
-static func _entries(lines: PackedStringArray) -> PackedStringArray:
-	var entries: PackedStringArray = []
-	for line in lines:
-		if entries.is_empty() or _property_start.search(line) != null:
-			entries.append(line)
+## A section's text as {head, entries}: its tag, and the properties after it (_entries).
+static func _split(content: String) -> Dictionary:
+	var mask: String = mask_of(content)
+	var end: int = _tag_length(content, mask)
+	return {"head": content.left(end), "entries": _entries(content.substr(end), mask.substr(end))}
+
+
+## The length of the tag content opens with, mask being its mask: up to the bracket that closes
+## it, or its first line without the line ending when none does.
+static func _tag_length(content: String, mask: String) -> int:
+	var depth: int = 0
+	var at: int = 0
+	var close: int = mask.find("]")
+	while close >= 0:
+		depth += mask.count("[", at, close) - 1
+		at = close + 1
+		if depth == 0:
+			return at
+		close = mask.find("]", at)
+	return content.get_slice("\n", 0).trim_suffix("\r").length()
+
+
+## body, a section's text after its tag, cut into properties, mask being its mask: a line that
+## starts "<name> =", the name quoted or not, outside every string and bracket opens one, which runs
+## to the next such line, the last line ending left out. Text before the first is an entry of its
+## own unless blank.
+static func _entries(body: String, mask: String) -> PackedStringArray:
+	var starts: Array[int] = [0]
+	var depth: int = 0
+	for found: RegExMatch in _entry_step.search_all(mask):
+		var bracket: String = found.get_string(1)
+		if bracket.is_empty():
+			if depth == 0:
+				starts.append(found.get_start())
 		else:
-			entries[entries.size() - 1] += "\n" + line
+			depth = _depth_after(depth, bracket)
+	starts.append(body.length())
+	var entries: PackedStringArray = []
+	for index in starts.size() - 1:
+		var entry: String = body.substr(starts[index], starts[index + 1] - starts[index])
+		if not entry.strip_edges().is_empty():
+			entries.append(entry.trim_suffix("\n"))
 	return entries
 
 
-## content's lines without their endings, the empty one after the last line ending left out.
-static func _lines_of(content: String) -> PackedStringArray:
-	var lines: PackedStringArray = []
-	for line in content.split("\n"):
-		lines.append(line.trim_suffix("\r"))
-	if lines.size() > 1 and lines[lines.size() - 1].is_empty():
-		lines.remove_at(lines.size() - 1)
-	return lines
+static func _unix(text: String) -> String:
+	return text.replace("\r\n", "\n")
 
 
 ## The output: original's header with load_steps recomputed, then original's sections in order,
@@ -441,13 +545,13 @@ static func _changed_content(section: Dictionary, saved: Dictionary, ids: Dictio
 ## have dropped, then each property only saved has placed by _with_saved_only. Line endings follow
 ## original's.
 static func _carried_lines(original: String, saved: String) -> String:
-	var theirs: PackedStringArray = _lines_of(saved)
-	var saved_entries: PackedStringArray = _entries(theirs.slice(1))
+	var theirs: Dictionary = _split(_unix(saved))
+	var saved_entries: PackedStringArray = theirs["entries"]
 	var wanted: Dictionary = {}
 	for entry: String in saved_entries:
 		wanted[_entry_name(entry)] = entry
-	var lines: PackedStringArray = [theirs[0]]
-	for entry: String in _entries(_lines_of(original).slice(1)):
+	var lines: PackedStringArray = [theirs["head"]]
+	for entry: String in _split(_unix(original))["entries"]:
 		var name: String = _entry_name(entry)
 		if wanted.has(name):
 			lines.append(wanted[name])
@@ -474,25 +578,27 @@ static func _with_saved_only(
 	return lines
 
 
-## The property name a property entry (_entries) opens with, the text before its "=".
+## The property name a property entry (_entries) opens with, its quotes included when it has them.
 static func _entry_name(entry: String) -> String:
-	return entry.get_slice("=", 0).strip_edges()
+	return _name.search(entry).get_string().strip_edges()
 
 
-## content with its tag line's unique_id as head has it: none when head has none, else head's,
-## in the place saved gave its own (before the closing "]" when it gave none). The rest of the tag
-## line is content's.
+## content with its tag's unique_id as head has it: none when head has none, else head's, in the
+## place saved gave its own (before the closing "]" when it gave none). The rest of the tag is
+## content's.
 static func _with_unique_id_of(head: String, content: String) -> String:
-	var own: RegExMatch = _unique_id.search(head)
-	var token: String = "" if own == null else own.get_string()
-	var end: int = content.find("\n")
-	var tag: String = content if end < 0 else content.substr(0, end)
-	var rest: String = "" if end < 0 else content.substr(end)
-	if _unique_id.search(tag) != null:
-		tag = _unique_id.sub(tag, token)
-	elif own != null:
-		tag = tag.insert(tag.rfind("]"), token)
-	return tag + rest
+	var token: String = _unique_id_in(head)
+	var end: int = _tag_length(content, mask_of(content))
+	var theirs: RegExMatch = _unique_id.search(content, 0, end)
+	if theirs != null:
+		return content.left(theirs.get_start(1)) + token + content.substr(theirs.get_end(1))
+	return content.insert(end - 1, token)
+
+
+## The unique_id attribute of the tag head, with the space before it, or "".
+static func _unique_id_in(head: String) -> String:
+	var found: RegExMatch = _unique_id.search(head)
+	return "" if found == null else found.get_string(1)
 
 
 ## saved's sections original has no key for, in saved's order, by the key of the section before
@@ -516,7 +622,7 @@ static func _collision(entries: Array[Dictionary], added: Dictionary) -> String:
 	var taken: Dictionary = {}
 	for entry: Dictionary in entries:
 		if REFERENCE_OF.has(entry["kind"]):
-			taken["%s %s" % [entry["kind"], _quoted(_lines_of(entry["content"])[0], "id")]] = true
+			taken["%s %s" % [entry["kind"], _quoted(_split(entry["content"])["head"], "id")]] = true
 	for news: Array in added.values():
 		for section: Dictionary in news:
 			var id_key: String = "%s %s" % [section["kind"], section["id"]]
@@ -607,10 +713,10 @@ static func _shared_unique_id(doc: Dictionary) -> String:
 	for section: Dictionary in doc["sections"]:
 		if section["kind"] != "node":
 			continue
-		var found: RegExMatch = _unique_id.search(section["head"])
-		if found == null:
+		var token: String = _unique_id_in(section["head"])
+		if token.is_empty():
 			continue
-		var value: int = int(found.get_string().trim_prefix(" unique_id="))
+		var value: int = int(token.get_slice("=", 1))
 		if seen.has(value):
 			return "the spliced text gave two nodes the unique_id %d" % value
 		seen[value] = true
@@ -645,12 +751,20 @@ static func _mapped(section: Dictionary, ids: Dictionary) -> String:
 	return "".join(parts)
 
 
-## The value of key="..." in a tag line, where key follows a space; "" when absent.
-static func _quoted(line: String, key: String) -> String:
-	var marker: String = ' %s="' % key
-	var start: int = line.find(marker)
-	if start < 0:
-		return ""
-	start += marker.length()
-	var end: int = line.find('"', start)
-	return line.substr(start, end - start) if end > start else ""
+## The value of key="..." in a tag, key outside every string; "" when absent.
+static func _quoted(tag: String, key: String) -> String:
+	if not _quoted_attributes.has(key):
+		_quoted_attributes[key] = _attribute(key + '="([^"]*)"')
+	var found: RegExMatch = _quoted_attributes[key].search(tag)
+	return "" if found == null else found.get_string(2)
+
+
+## A search from a tag's start for the first attribute that matches pattern after a white space
+## outside every string; group 1 is that white space and the attribute.
+static func _attribute(pattern: String) -> RegEx:
+	return RegEx.create_from_string(
+		(
+			'(?s)^(?:%s|(?!\\s%s)[^"])*+(\\s%s)'
+			% [STRING_PATTERN, pattern.replace("(", "(?:"), pattern]
+		)
+	)

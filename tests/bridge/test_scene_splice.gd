@@ -43,6 +43,21 @@ const RIG_SAME := [
 	"position = Vector2(5, 0)", 'remote_path = NodePath("../../Hand")', "update_rotation = false"
 ]
 
+## A Label and a node after it, for the cases on a value over several lines.
+const LABEL_HEAD := '[gd_scene format=3]\n\n[node name="Level" type="Node2D" unique_id=1]\n\n'
+const LABEL := '[node name="Holder" type="Label" parent="." unique_id=2]\n'
+const AFTER := (
+	'\n[node name="After" type="Node2D" parent="." unique_id=3]\n' + "position = Vector2(3, 4)\n"
+)
+## One Object value as Godot 4.7.2 and as Godot 4.8 write it (4.7.2 ends it with a line break).
+const OBJECT_47 := 'metadata/o = Object(RefCounted,"script":null,"title":"a, b","items":[1, 2])\n\n'
+const OBJECT_48 := (
+	'metadata/o = Object(RefCounted,\n"script": null,\n' + '"title": "a, b",\n"items": [1, 2]\n)\n'
+)
+## A text whose inner lines read like properties, and the same with two of them swapped.
+const SWAP_TEXT := 'text = "x\nb = 1\na = 2\nz = 0"\n'
+const SWAPPED_TEXT := 'text = "x\na = 2\nb = 1\nz = 0"\n'
+
 var _splice: GDScript = load(
 	ProjectSettings.globalize_path("res://").path_join(SCENE_SPLICE_SCRIPT).simplify_path()
 )
@@ -627,6 +642,159 @@ func test_a_carried_nodes_new_first_line_goes_right_after_its_tag_line() -> void
 	assert_eq(spliced, {"text": expected}, "the first line saved has stays first")
 
 
+func test_an_edit_beside_a_multi_line_object_value_changes_only_its_own_node() -> void:
+	var original: String = LABEL_HEAD + LABEL + OBJECT_48 + AFTER
+	var saved: String = original.replace("Vector2(3, 4)", "Vector2(30, 40)")
+
+	assert_eq(_splice.splice(original, saved, {}), {"text": saved}, "only After changes")
+
+
+func test_an_object_value_4_7_wrote_on_one_line_stays_when_4_8_saves_it_over_several() -> void:
+	var original: String = LABEL_HEAD + LABEL + OBJECT_47 + AFTER
+	var saved: String = (LABEL_HEAD + LABEL + OBJECT_48 + AFTER).replace("(3, 4)", "(30, 40)")
+	var expected: String = original.replace("(3, 4)", "(30, 40)")
+
+	assert_eq(_splice.splice(original, saved, {}), {"text": expected}, "Holder keeps its lines")
+	assert_eq(
+		_splice.splice(original.replace("\n", "\r\n"), saved, {}),
+		{"text": expected.replace("\n", "\r\n")},
+		"and in a CRLF file"
+	)
+
+
+func test_a_connection_whose_binds_4_8_writes_over_several_lines_stays() -> void:
+	var tag: String = '\n[connection signal="ready" from="After" to="." method="m" binds= [%s]]\n'
+	var one: String = 'Object(RefCounted,"script":null)\n'
+	var several: String = 'Object(RefCounted,\n"script": null\n)'
+	var before: String = LABEL_HEAD + LABEL + AFTER
+
+	var spliced: Dictionary = _splice.splice(before + tag % one, before + tag % several, {})
+
+	assert_eq(spliced, {"text": before + tag % one}, "the connection is the same one")
+
+
+func test_a_tag_like_line_in_a_string_opens_no_section() -> void:
+	var text: String = 'text = "a\n[node ]\nb\n[node ]\nc"\n'
+	var original: String = LABEL_HEAD + LABEL + text + AFTER
+	var saved: String = original.replace("(3, 4)", "(30, 40)")
+
+	assert_eq(_splice.splice(original, saved, {}), {"text": saved}, "the text is one value")
+
+
+func test_a_text_whose_property_like_lines_swap_takes_the_saved_text() -> void:
+	var original: String = LABEL_HEAD + LABEL + SWAP_TEXT + AFTER
+	var saved: String = LABEL_HEAD + LABEL + SWAPPED_TEXT + AFTER
+
+	assert_eq(_splice.splice(original, saved, {}), {"text": saved}, "the edit is kept")
+	assert_eq(
+		_splice.splice(original.replace("\n", "\r\n"), saved, {}),
+		{"text": saved.replace("\n", "\r\n")},
+		"and in a CRLF file"
+	)
+
+
+func test_a_carried_nodes_property_like_text_line_stays_in_its_text() -> void:
+	var body: String = 'position = Vector2(1, 2)\ntext = "a\nposition = 9\nb"\n'
+	var original: String = LABEL_HEAD + LABEL + body + AFTER
+	var moved: String = LABEL.replace('parent="."', 'parent="After"') + body
+	var saved: String = LABEL_HEAD + AFTER.substr(1) + "\n" + moved
+
+	var spliced: Dictionary = _splice.splice(original, saved, {"Holder": "After/Holder"})
+
+	assert_true(not spliced.has("fallback"), "no fallback: %s" % spliced.get("fallback", ""))
+
+
+func test_a_text_whose_white_space_changes_takes_the_saved_text() -> void:
+	var original: String = LABEL_HEAD + LABEL + 'text = "a\n  b\nc"\n' + AFTER
+	var saved: String = original.replace("  b", " b")
+
+	assert_eq(_splice.splice(original, saved, {}), {"text": saved}, "a string's spaces count")
+
+
+func test_a_value_spaced_another_way_keeps_the_originals_line() -> void:
+	var original: String = LABEL_HEAD + LABEL + "position = Vector2(1,2)\n" + AFTER
+	var saved: String = original.replace("(1,2)", "(1, 2)")
+
+	assert_eq(_splice.splice(original, saved, {}), {"text": original}, "spaces outside strings")
+
+
+func test_an_array_over_several_lines_is_one_property() -> void:
+	var list: String = 'metadata/list = [\n"a",\n["x\n\\"a\\" = 5\nb = 1\na = 2\nc = 0"]\n]\n'
+	var original: String = LABEL_HEAD + LABEL + list + "z_index = 1\n" + AFTER
+	var swapped: String = original.replace("b = 1\na = 2", "a = 2\nb = 1")
+	var reordered: String = LABEL_HEAD + LABEL + "z_index = 1\n" + list + AFTER
+
+	assert_eq(_splice.splice(original, swapped, {}), {"text": swapped}, "its inner lines swapped")
+	assert_eq(_splice.splice(original, reordered, {}), {"text": original}, "moved as a whole")
+
+
+func test_a_value_does_not_run_into_a_next_name_that_starts_with_a_digit() -> void:
+	var original: String = LABEL_HEAD + LABEL + "1:0/0/z_index = 1\n12:0/0 = 0\n" + AFTER
+	var saved: String = LABEL_HEAD + LABEL + "1:0/0/z_index = 11\n2:0/0 = 0\n" + AFTER
+
+	assert_eq(_splice.splice(original, saved, {}), {"text": saved}, "the edit is kept")
+
+
+func test_digit_named_properties_in_another_order_keep_the_originals_lines() -> void:
+	var original: String = LABEL_HEAD + LABEL + "2:0/0 = 0\n1:0/0 = 0\n" + AFTER
+	var saved: String = LABEL_HEAD + LABEL + "1:0/0 = 0\n2:0/0 = 0\n" + AFTER
+
+	assert_eq(_splice.splice(original, saved, {}), {"text": original}, "order alone is no change")
+
+
+func test_quoted_names_open_properties_of_their_own() -> void:
+	var original: String = LABEL_HEAD + LABEL + '"my prop" = 1\n"a=b" = 2\n' + AFTER
+	var saved: String = LABEL_HEAD + LABEL + '"a=b" = 2\n"my prop" = 1\n' + AFTER
+
+	assert_eq(_splice.splice(original, saved, {}), {"text": original}, "order alone is no change")
+
+
+func test_a_carried_node_keeps_its_digit_named_and_quoted_lines() -> void:
+	var at: String = "position = Vector2(5, 0)\n"
+	var lines: String = at + '"a=c" = 2\n1:0/0 = 0\n"a=b" = 1\n'
+	var arm: Array = RIG_SAME + ["1:0/0 = 0", '"a=b" = 1', '"a=c" = 2']
+
+	var spliced: Dictionary = _splice.splice(
+		_rig_original().replace(at, lines), _rig_saved(arm), RIG_MAP
+	)
+
+	assert_eq(spliced, {"text": _rig_moved().replace(at, lines)}, "each line in its own place")
+
+
+func test_a_digit_name_like_line_in_a_value_opens_no_property() -> void:
+	var object: String = 'metadata/o = Object(RefCounted,\n"t": "a\n2:0/0 = 1\n1:0/0 = 2\nb"\n)\n'
+	var original: String = LABEL_HEAD + LABEL + object + "1:0/0 = 0\n" + AFTER
+	var swapped: String = original.replace("2:0/0 = 1\n1:0/0 = 2", "1:0/0 = 2\n2:0/0 = 1")
+	var reordered: String = LABEL_HEAD + LABEL + "1:0/0 = 0\n" + object + AFTER
+
+	assert_eq(_splice.splice(original, swapped, {}), {"text": swapped}, "its inner lines swapped")
+	assert_eq(_splice.splice(original, reordered, {}), {"text": original}, "moved as a whole")
+
+
+func test_the_mask_hides_a_strings_text() -> void:
+	var text: String = 'a = "q\\"[\n;=\\\\"]\nb = 1'
+	var mask: String = _splice.mask_of(text)
+
+	assert_eq(mask.length(), text.length(), "a position in the mask is one in the text")
+	assert_eq(mask, 'a = "xxxxxxxxx"]\nb = 1', "both escapes, the line break, bracket and ;")
+
+
+func test_the_mask_hides_a_comments_quote() -> void:
+	var text: String = 'a = 1 ; an "odd [\nb = "z=[" ]'
+	var mask: String = _splice.mask_of(text)
+
+	assert_eq(mask.length(), text.length(), "a position in the mask is one in the text")
+	assert_eq(mask, 'a = 1 ;xxxxxxxxxx\nb = "xxx" ]', "the next line's string is its own")
+
+
+func test_the_mask_keeps_what_follows_an_unclosed_quote() -> void:
+	var text: String = 'a = "z"\nb = "open [1\nc = 2'
+	var mask: String = _splice.mask_of(text)
+
+	assert_eq(mask.length(), text.length(), "a position in the mask is one in the text")
+	assert_eq(mask, 'a = "x"\nb = "open [1\nc = 2', "only the closed string is hidden")
+
+
 ## head's lines, then each node's lines, a blank line before each.
 func _nodes_text(head: Array, nodes: Array) -> String:
 	var lines: Array = head.duplicate()
@@ -786,3 +954,10 @@ func _rig_saved(arm: Array) -> String:
 	lines.append_array(arm)
 	lines.append_array(["", '[connection signal="ready" from="Arm" to="Hand" method="hide"]'])
 	return _text(lines)
+
+
+func test_a_name_that_starts_with_a_bracket_opens_a_property() -> void:
+	var original: String = LABEL_HEAD + LABEL + "(x = 1\n12 = {}\n"
+	var saved: String = LABEL_HEAD + LABEL + "(x = 11\n2 = {}\n"
+
+	assert_eq(_splice.splice(original, saved, {}), {"text": saved}, "the edit is kept")

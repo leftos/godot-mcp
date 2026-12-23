@@ -14,6 +14,7 @@ What changed in each version of the godot-mcp server, newest first. The version 
 - On Godot 4.8, headless edits of a `TabContainer`'s pages save the right current page, and editor sessions no longer report a known harmless error.
 - On Godot 4.8, `scroll` pans move as far as on 4.7, right-to-left list clicks hit their item, and Alt+Enter cannot reveal a hidden game.
 - Text over several lines in `project.godot`, such as a long description, no longer hides the settings after it, such as a custom user data folder.
+- Headless scene edits keep untouched nodes as written when Godot 4.8 saves a 4.7 scene, and no longer lose some edits to multi-line text.
 - A real-time clip keeps its true length and timing when the video encoder is slow or stalls.
 - A second `stop_project` no longer reports a killed game's folder free when Windows' process list misses the game or cannot be read.
 
