@@ -53,7 +53,7 @@ A `STALLED` capture holds no managed stacks, so a hung test host is read with `d
 
 A gate holds one slot of its kind from two machine-wide pools that never wait on each other: at most `(logical processors - 1) / 4` heavy gates (`heavy` in `%LOCALAPPDATA%\gate\slot-counts.json` overrides it, live) and `(logical processors - 1) / 2` light gates (`light` in `%LOCALAPPDATA%\gate\slot-counts.json` overrides it, live) run at once.
 
-A gate that finds every slot of its kind held logs `gate: waiting for a heavy slot` (or `a light slot`) and starts its clocks once it has one, and a gate run inside another gate takes no slot of its own, though it still needs `-Slot`.
+A gate that finds every slot of its kind held logs `gate: waiting for a heavy slot` (or `a light slot`) and starts its clocks once it has one, and a gate run inside another gate takes no slot of its own, though it still needs `--slot`.
 
 The command runs at below-normal priority, so a gated command needs no `nice` or priority line of its own, and its builds start their own MSBuild worker nodes (`MSBUILDDISABLENODEREUSE=1`, `DOTNET_CLI_USE_MSBUILD_SERVER=0`) so the nodes die with a kill, while the compiler server stays shared. The tests carry no MTP `--timeout` of their own: the gate's stall kill and load-adjusted ceiling catch a hung test.
 
