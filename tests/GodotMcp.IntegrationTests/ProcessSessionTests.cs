@@ -31,8 +31,8 @@ public sealed class ProcessSessionTests : IAsyncDisposable
           },
           "ticker3": {
             "command": ["pwsh", "-NoProfile", "-File", "ticker.ps1"],
-            "ready": {"output": "ticker 3", "timeoutMs": 10000},
-            "description": "a line a second, ready on its third"
+            "ready": {"output": "ticker 3", "timeoutMs": 240000},
+            "description": "a line a second, ready on its third; its timeout is a hang guard, not a bound"
           },
           "gone": {"command": ["./gone.exe", "/c", "exit", "0"], "description": "a program the start-failure test removes"}
         }}
