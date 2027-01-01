@@ -20,7 +20,7 @@ Every build and test runs through `run.ps1`, which runs it under `gate run` thro
 pwsh run.ps1 build                        # warnings are errors
 pwsh run.ps1 test [-Filter "*ClassName" [-Method Name]]  # unit tests; -Method runs one method of the filtered classes
 pwsh run.ps1 gdtest                       # headless GDScript tests under tests/bridge
-pwsh run.ps1 itest [-Filter "*ClassName" [-Method Name]] [-Engine 4.8.0] # real Godot, one routed gate run (.tmp/itest-gate.log); -Since origin/main runs only the groups a change touches
+pwsh run.ps1 itest [-Filter "*ClassName" [-Method Name]] [-Engine 4.8.0] # real Godot, one routed gate run (.tmp/itest-gate.log); -Groups a,b for whole groups
 pwsh run.ps1 pytest                       # a change under tools/
 pwsh run.ps1 format-check                 # CSharpier, the style pass and the C# line length
 pwsh run.ps1 drive -Calls <file.json>     # drive this tree's own server build against a game
@@ -30,6 +30,8 @@ prek run --all-files                      # the lint hooks (CSharpier, line leng
 A `run.ps1` command writes its `.tmp/<command>.log` itself, so a shell redirect never targets that same file: the gate then cannot replace its earlier log ("cannot remove the earlier …\.tmp\format-check.log … os error 32"). Redirect to another name, or not at all.
 
 Never run `itest-capture`, `itest-csharp` or `itest -InGate` yourself: they are the inner commands a gate runs and have no gate of their own, and `itest-capture` opens its Godot windows on the owner's screen. The capture group alone is `run.ps1 itest -Groups capture`.
+
+Never run the full `itest`, nor `-Since`, which selects every group for most changes: run the groups or classes your brief names. When it names none, run the one class that covers the change and say so in the report.
 
 The gate's kill line (exit 124) says why: `STALLED` (no output and no CPU for 120 s) has hung, so read the log; `TIMED OUT` kept working past the load-adjusted ceiling, so read the log before touching the ceiling; `BACKSTOP` with a low "machine free" figure means the machine was busy, so re-run it once alone. Never re-run a command to read its output differently: read the log. The gate is developed in its own repo (`X:\dev\gate`); a finding about it goes to the orchestrator.
 

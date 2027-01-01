@@ -37,7 +37,9 @@ Every `nextup` session here also runs the `monitor-inbox` skill, so a request or
 
 ## Gates
 
-Each runs through `run.ps1`, which wraps it in `gate run` through `tools/gate.ps1` and writes `.tmp/<command>.log`: `pwsh run.ps1 build` (warnings are errors), `pwsh run.ps1 test` (unit), `pwsh run.ps1 gdtest` (headless GDScript tests), `pwsh run.ps1 pytest` (for a change under `tools/`), `pwsh run.ps1 format-check`, and `pwsh run.ps1 itest -Since origin/main` for a landing (the full `pwsh run.ps1 itest` at a release).
+Each runs through `run.ps1`, which wraps it in `gate run` through `tools/gate.ps1` and writes `.tmp/<command>.log`: `pwsh run.ps1 build` (warnings are errors), `pwsh run.ps1 test` (unit), `pwsh run.ps1 gdtest` (headless GDScript tests), `pwsh run.ps1 pytest` (for a change under `tools/`), `pwsh run.ps1 format-check`, and the itest groups that exercise the change (`pwsh run.ps1 itest -Groups <a,b>`, or `-Filter` for a class).
+
+**The full itest runs only for a release** (owner ruling): it takes 23 minutes on a free builder and far longer on a busy one. A brief names its itest groups, usually one to three, and never `-Since`, whose rules select every group for most changes under `src/`. A change to the launch, the stop, the bridge's frames or the test harness names the groups it can reach, still not all of them.
 
 `prek run --all-files` runs the lint hooks (CSharpier, line length, the build, gdformat, gdlint, gdcomplexity, ruff) and no test.
 
