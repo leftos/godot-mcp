@@ -693,6 +693,8 @@ Both engines share a worktree's folder on the builder, so use a worktree per eng
 
   Under `patterns`, run on the locked visible console desktop: `itest-capture` and `itest-capture -Filter`, the `capture` group's own routed run.
 
+  `.gate/local.toml` lists the commands that always run on this PC: `tools/drive.py`, which drives a game here, and `tools/install.ps1`, which changes this PC's install. Without the entry the gate can refuse them as long runs no routing pattern covers.
+
   The `capture` group fails on a hidden desktop (the harness's `EnumWindows` fails, and Windows.Graphics.Capture sees a 0x0 item), while every group that goes through `tools/hidden-desktop.ps1` passes there. The gate routes a declared command to the builder only while the PC's `%LOCALAPPDATA%\gate\remote.json` lists the pattern under both `repos` and `desktop`, else it runs on this machine (an `-Engine` run is refused instead).
 
   A change to those commands' text updates the file, whose patterns must equal `remote.json`'s letter for letter; a file the gate cannot read keeps every routed godot-mcp command on this machine.

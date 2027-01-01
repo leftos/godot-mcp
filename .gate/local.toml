@@ -1,0 +1,7 @@
+# Commands that always run on this PC, which no builder can stand in for.
+patterns = [
+  # Drives a Godot game against the server this checkout just built (run.ps1 drive).
+  'uv run --quiet python *tools?drive.py *',
+  # Changes this PC's installed godot-mcp, its skill links and the agent files (run.ps1 install).
+  'pwsh -NoProfile -File *tools?install.ps1 *',
+]
