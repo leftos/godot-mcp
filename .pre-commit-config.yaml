@@ -27,13 +27,15 @@ repos:
         entry: uv run --quiet python tools/linelength.py
         language: system
         types: [c#]
+      # tools/hooks/push-check.sh runs a push check on main, master and feat/ branches (and by hand) and lets a backup branch through.
       - id: dotnet-build
         name: dotnet build -warnaserror
-        entry: pwsh -NoProfile -File run.ps1 build
+        entry: sh tools/hooks/push-check.sh pwsh -NoProfile -File run.ps1 build
         language: system
         pass_filenames: false
         files: \.(cs|csproj|props|slnx|editorconfig)$|^global\.json$
         stages: [pre-push]
+        priority: 1000
       - id: gdformat
         name: gdformat check
         entry: gdformat --check
