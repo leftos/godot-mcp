@@ -204,7 +204,7 @@ internal static class CropSource
         if (read < head.Length || !head.AsSpan().SequenceEqual(PngSignature))
         {
             throw new McpException(
-                $"{ScreenshotCropTool.ToolName} reads only 8-bit RGB or RGBA PNGs that are not interlaced, as Godot saves them; "
+                $"{ScreenshotCropTool.ToolName} reads PNGs of up to 16384 px a side; "
                     + $"{full} is not a PNG (its first bytes are not the PNG signature)"
             );
         }

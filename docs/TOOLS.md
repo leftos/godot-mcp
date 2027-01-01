@@ -776,7 +776,9 @@ The launch goes ahead unchecked when the project file is not readable XML or can
 
   A folder reads "<full> is a folder, not a PNG", a missing file "<full> does not exist", and a file over 1074790400 bytes is refused. A file whose first 8 bytes are not the PNG signature is refused before it is read whole.
 
-  It reads only 8-bit RGB or RGBA PNGs that are not interlaced, as Godot saves them; any other (16-bit, palette colour type 3, interlaced, wider or taller than Godot's 16384 px edge, damaged) is refused with "crop_screenshot reads only 8-bit RGB or RGBA PNGs that are not interlaced, as Godot saves them; <path> is <what it is>".
+  It reads every PNG format, greyscale, palette, 16-bit and interlaced images included, and writes the crop as 8-bit RGB, or RGBA when the image stores alpha or a transparent colour (`tRNS`). A 16-bit sample is rounded to 8 bits, and gamma and colour-profile chunks are ignored.
+
+  A damaged PNG, or one wider or taller than Godot's 16384 px edge, is refused with "crop_screenshot reads PNGs of up to 16384 px a side; <path> is <what it is>", as is a 16-bit image too large to hold in memory ("a PNG of <w>x<h> at 16 bits, too large to read").
 
   Other refusals: "scale must be 1 to 8; got <scale>" and "rect width and height must be at least 1; got <w>x<h>"; off Windows, "crop_screenshot runs only on Windows, where its link and network checks are made". It is in the `read` class and `readOnly`: it writes only its crop, in one of those folders, or at `options.path` in a `.tmp` folder.
 

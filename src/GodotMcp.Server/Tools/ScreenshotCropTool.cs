@@ -51,8 +51,8 @@ internal sealed class ScreenshotCropTool
     public static IEnumerable<ContentBlock> CropScreenshot(
         [Description("The folder that holds the project's project.godot, on a local drive.")] string projectPath,
         [Description(
-            "The PNG to crop: absolute or relative to the project folder, on a local drive, never a network path; an 8-bit "
-                + "RGB or RGBA PNG as Godot saves it."
+            "The PNG to crop: absolute or relative to the project folder, on a local drive, never a network path; a PNG "
+                + "of up to 16384 px a side."
         )]
             string image,
         [Description("{x, y, width, height}: the rectangle to keep, in the PNG's own pixels.")] CropRect rect,

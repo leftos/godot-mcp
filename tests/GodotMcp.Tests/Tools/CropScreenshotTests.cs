@@ -1107,8 +1107,7 @@ public sealed class CropScreenshotTests : IDisposable
         McpException refused = Refused(big, new CropRect(0, 0, 1, 1));
 
         Assert.Equal(
-            "crop_screenshot reads only 8-bit RGB or RGBA PNGs that are not interlaced, as Godot saves them; "
-                + $"{big} is not a PNG (its first bytes are not the PNG signature)",
+            "crop_screenshot reads PNGs of up to 16384 px a side; " + $"{big} is not a PNG (its first bytes are not the PNG signature)",
             refused.Message
         );
     }
@@ -1304,8 +1303,7 @@ public sealed class CropScreenshotTests : IDisposable
             .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
     private static string NotPng(string source) =>
-        "crop_screenshot reads only 8-bit RGB or RGBA PNGs that are not interlaced, as Godot saves them; "
-        + $"{source} is not a PNG (its first bytes are not the PNG signature)";
+        "crop_screenshot reads PNGs of up to 16384 px a side; " + $"{source} is not a PNG (its first bytes are not the PNG signature)";
 
     private static string PassesLink(string folder, string link) =>
         $"the crop's folder {folder} passes the link at {link}; crop_screenshot writes only into folders it reaches without a link";

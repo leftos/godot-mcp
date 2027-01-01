@@ -6,10 +6,10 @@ using ModelContextProtocol;
 
 namespace GodotMcp.Tests.Tools;
 
-/// <summary>PngImage: the server's own codec for 8-bit RGB and RGBA PNGs that are not interlaced, and what it refuses.</summary>
+/// <summary>PngImage: the server's own codec for PNGs, what it writes read back, and what it refuses.</summary>
 public sealed class PngImageTests
 {
-    private const string Refusal = "crop_screenshot reads only 8-bit RGB or RGBA PNGs that are not interlaced";
+    private const string Refusal = "crop_screenshot reads PNGs of up to 16384 px a side";
     private static readonly byte[] Signature = [0x89, (byte)'P', (byte)'N', (byte)'G', 0x0D, 0x0A, 0x1A, 0x0A];
 
     [Theory]
@@ -47,17 +47,33 @@ public sealed class PngImageTests
     }
 
     [Theory]
-    [InlineData(16, 6, 0)]
-    [InlineData(8, 3, 0)]
-    [InlineData(8, 6, 1)]
-    public void APngGodotDoesNotSaveIsRefused(byte bitDepth, byte colourType, byte interlace)
+    [InlineData(3, 0)]
+    [InlineData(4, 2)]
+    [InlineData(16, 3)]
+    [InlineData(4, 4)]
+    [InlineData(1, 6)]
+    [InlineData(8, 1)]
+    [InlineData(8, 5)]
+    [InlineData(8, 7)]
+    public void AColourTypeAtADepthNoPngHasIsRefused(byte bitDepth, byte colourType)
     {
-        byte[] png = Png(Header(2, 2, bitDepth, colourType, interlace), new byte[2 * (1 + 16)]);
+        byte[] png = Png(Header(2, 2, bitDepth, colourType, 0), new byte[2 * (1 + 16)]);
 
         McpException refused = Assert.Throws<McpException>(() => PngImage.Decode(png, "odd.png"));
 
-        Assert.StartsWith(Refusal, refused.Message, StringComparison.Ordinal);
-        Assert.Contains("odd.png is ", refused.Message, StringComparison.Ordinal);
+        Assert.Equal($"{Refusal}; odd.png is a damaged PNG: colour type {colourType} at {bitDepth} bits a sample", refused.Message);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public void APngThatInflatesPastAnArrayIsRefusedBeforeItIsInflated(byte interlace)
+    {
+        byte[] png = Chunked(("IHDR", Header(16384, 16384, 16, 6, interlace)), ("IDAT", Deflate([])), ("IEND", []));
+
+        McpException refused = Assert.Throws<McpException>(() => PngImage.Decode(png, "deep.png"));
+
+        Assert.Equal($"{Refusal}; deep.png is a PNG of 16384x16384 at 16 bits, too large to read", refused.Message);
     }
 
     [Fact]
@@ -81,7 +97,7 @@ public sealed class PngImageTests
 
         McpException refused = Assert.Throws<McpException>(() => PngImage.Decode(png, "huge.png"));
 
-        Assert.Equal($"{Refusal}, as Godot saves them; huge.png is a PNG of {edge}x{edge}, larger than Godot's 16384 px edge", refused.Message);
+        Assert.Equal($"{Refusal}; huge.png is a PNG of {edge}x{edge}, larger than Godot's 16384 px edge", refused.Message);
     }
 
     [Theory]
@@ -96,11 +112,23 @@ public sealed class PngImageTests
     [InlineData("too little data", "a damaged PNG: its image data cannot be inflated to its size")]
     [InlineData("too much data", "a damaged PNG: its image data holds more than its size needs")]
     [InlineData("no IDAT", "a damaged PNG: its image data cannot be inflated to its size")]
+    [InlineData("filter in a pass", "a damaged PNG: row 0 of pass 6 has filter type 5")]
+    [InlineData("a pass too few", "a damaged PNG: its image data cannot be inflated to its size")]
+    [InlineData("a pass too many", "a damaged PNG: its image data holds more than its size needs")]
+    [InlineData("no palette", "a damaged PNG: a palette image without a PLTE chunk")]
+    [InlineData("palette length", "a damaged PNG: its PLTE chunk holds 4 bytes, not up to 256 entries of 3")]
+    [InlineData("palette size", "a damaged PNG: its PLTE chunk holds 771 bytes, not up to 256 entries of 3")]
+    [InlineData("palette index", "a damaged PNG: a pixel names palette entry 2 of 2")]
+    [InlineData("tRNS greyscale", "a damaged PNG: its tRNS chunk holds 1 bytes, not 2")]
+    [InlineData("tRNS RGB", "a damaged PNG: its tRNS chunk holds 2 bytes, not 6")]
+    [InlineData("tRNS palette", "a damaged PNG: its tRNS chunk holds 3 bytes, not up to 2")]
+    [InlineData("tRNS greyscale with alpha", "a damaged PNG: a tRNS chunk on colour type 4, which stores its own alpha")]
+    [InlineData("tRNS RGBA", "a damaged PNG: a tRNS chunk on colour type 6, which stores its own alpha")]
     public void AMalformedPngIsRefusedSayingWhatItIs(string kind, string what)
     {
         McpException refused = Assert.Throws<McpException>(() => PngImage.Decode(Malformed[kind](), "bad.png"));
 
-        Assert.StartsWith($"{Refusal}, as Godot saves them; bad.png is {what}", refused.Message, StringComparison.Ordinal);
+        Assert.StartsWith($"{Refusal}; bad.png is {what}", refused.Message, StringComparison.Ordinal);
     }
 
     private static readonly byte[] Rgb2x2 = Header(2, 2, 8, 2, 0);
@@ -118,13 +146,25 @@ public sealed class PngImageTests
         ["too little data"] = () => Png(Rgb2x2, new byte[13]),
         ["too much data"] = () => Png(Rgb2x2, new byte[15]),
         ["no IDAT"] = () => Chunked(("IHDR", Rgb2x2), ("IEND", [])),
+        ["filter in a pass"] = () => Png(Header(2, 1, 8, 2, 1), [0, 0, 0, 0, 5, 0, 0, 0]),
+        ["a pass too few"] = () => Png(Header(2, 1, 8, 2, 1), new byte[7]),
+        ["a pass too many"] = () => Png(Header(2, 1, 8, 2, 1), new byte[9]),
+        ["no palette"] = () => OnePixel(3, [0]),
+        ["palette length"] = () => OnePixel(3, [0], ("PLTE", new byte[4])),
+        ["palette size"] = () => OnePixel(3, [0], ("PLTE", new byte[257 * 3])),
+        ["palette index"] = () => OnePixel(3, [2], ("PLTE", new byte[6])),
+        ["tRNS greyscale"] = () => OnePixel(0, [0], ("tRNS", new byte[1])),
+        ["tRNS RGB"] = () => OnePixel(2, [0, 0, 0], ("tRNS", new byte[2])),
+        ["tRNS palette"] = () => OnePixel(3, [0], ("PLTE", new byte[6]), ("tRNS", new byte[3])),
+        ["tRNS greyscale with alpha"] = () => OnePixel(4, [0, 0], ("tRNS", new byte[2])),
+        ["tRNS RGBA"] = () => OnePixel(6, [0, 0, 0, 0], ("tRNS", new byte[6])),
     };
 
     /// <summary>Row y's bytes: values that make each filter's prediction differ from the plain byte.</summary>
     private static byte[] Row(int y, int length) => [.. Enumerable.Range(0, length).Select(x => (byte)((x * 53) + (y * 101) + ((x * y) % 7)))];
 
     /// <summary>Row y filtered with filter type y mod 5 (None, Sub, Up, Average, Paeth), its filter byte first.</summary>
-    private static byte[] Filter(int y, byte[] row, byte[] above, int bpp)
+    internal static byte[] Filter(int y, byte[] row, byte[] above, int bpp)
     {
         int type = y % 5;
         byte[] filtered = new byte[row.Length + 1];
@@ -159,7 +199,7 @@ public sealed class PngImageTests
             : c;
     }
 
-    private static byte[] Header(int width, int height, byte bitDepth, byte colourType, byte interlace)
+    internal static byte[] Header(int width, int height, byte bitDepth, byte colourType, byte interlace)
     {
         byte[] header = new byte[13];
         BinaryPrimitives.WriteUInt32BigEndian(header, (uint)width);
@@ -170,13 +210,20 @@ public sealed class PngImageTests
         return header;
     }
 
-    /// <summary>A PNG of the header and the raw filtered rows, the compressed data split over two IDAT chunks.</summary>
-    private static byte[] Png(byte[] header, byte[] raw)
+    /// <summary>
+    /// A PNG of the header, the chunks that go before the image data and the raw filtered rows, the compressed data split
+    /// over two IDAT chunks.
+    /// </summary>
+    internal static byte[] Png(byte[] header, byte[] raw, params (string Type, byte[] Data)[] before)
     {
         byte[] data = Deflate(raw);
         int half = data.Length / 2;
-        return Chunked(("IHDR", header), ("IDAT", data[..half]), ("IDAT", data[half..]), ("IEND", []));
+        return Chunked([("IHDR", header), .. before, ("IDAT", data[..half]), ("IDAT", data[half..]), ("IEND", [])]);
     }
+
+    /// <summary>A 1x1 PNG of 8-bit samples, with the chunks that go before its image data.</summary>
+    private static byte[] OnePixel(byte colourType, byte[] samples, params (string Type, byte[] Data)[] before) =>
+        Png(Header(1, 1, 8, colourType, 0), [0, .. samples], before);
 
     private static byte[] Deflate(byte[] raw)
     {

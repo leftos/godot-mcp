@@ -4,6 +4,10 @@ What changed in each version of the godot-mcp server, newest first. The version 
 
 ## Unreleased
 
+### Added
+
+- `crop_screenshot` reads 16-bit, palette, greyscale and interlaced PNGs, so renders and downloaded references can be cropped too.
+
 ### Fixed
 
 - `validate` on C# files works again in a project whose builds run through a gate, in a fresh worktree too.
