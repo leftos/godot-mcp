@@ -2668,7 +2668,7 @@ Parsing is strict: an unknown key, a wrong type or a bad resolution refuses the 
 
 Each runs as the wrapper followed by the process's absolute path and arguments, from the project folder.
 
-`{log}` in any element becomes the step's log (`.godot/godot-mcp/build.log`, `import.log`), `{ceiling}` the prep's ceiling in seconds (300).
+`{log}` in any element becomes the step's log (`.godot/godot-mcp/build.log`, `import.log`), `{ceiling}` the step's ceiling in seconds: 300, and 120 for the Compile-items listing, so a gate that refuses a long run of a command it does not know still takes it.
 
 `{slot}` in any element becomes the step's slot (`heavy` for the build, the import and a process's `prep`, `light` for the Compile-items listing).
 

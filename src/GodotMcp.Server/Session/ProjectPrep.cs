@@ -63,6 +63,9 @@ internal static partial class ProjectPrep
 
     public static readonly TimeSpan Ceiling = TimeSpan.FromSeconds(300);
 
+    /// <summary>An evaluation takes about a second, and a gate that does not know a command refuses one that asks for more than 120 s.</summary>
+    internal static readonly TimeSpan CompileItemsCeiling = TimeSpan.FromSeconds(120);
+
     // Set by a dotnet test or build run above the server; they would point the nested build at another MSBuild.
     private static readonly string[] InheritedMsBuildVariables = ["MSBuildExtensionsPath", "MSBuildSDKsPath", "MSBUILD_EXE_PATH"];
 
@@ -326,12 +329,13 @@ internal static partial class ProjectPrep
                 .. rebuild ? ["--no-incremental"] : Array.Empty<string>(),
             ],
             csproj,
-            log
+            log,
+            Ceiling
         );
 
     /// <summary>A dotnet command on the csproj, in its folder, without the server's MSBuild environment.</summary>
-    private static ToolProcessRequest DotnetRequest(string dotnet, string[] arguments, string csproj, string log) =>
-        new(dotnet, arguments, Path.GetDirectoryName(csproj)!, log, Ceiling)
+    private static ToolProcessRequest DotnetRequest(string dotnet, string[] arguments, string csproj, string log, TimeSpan ceiling) =>
+        new(dotnet, arguments, Path.GetDirectoryName(csproj)!, log, ceiling)
         {
             // No reused MSBuild nodes and no shared compiler server, so nothing the build starts outlives it.
             SetVariables = new Dictionary<string, string> { ["MSBUILDDISABLENODEREUSE"] = "1" },
@@ -371,7 +375,7 @@ internal static partial class ProjectPrep
             "-p:GodotTargetPlatform=windows",
             "-nologo",
         ];
-        ToolProcessRequest request = DotnetRequest(Installation.FindDotnet(), arguments, csproj, log);
+        ToolProcessRequest request = DotnetRequest(Installation.FindDotnet(), arguments, csproj, log, CompileItemsCeiling);
         var wrapper = PrepWrapper.Read(projectDir);
         ToolProcessResult listed = wrapper is null
             ? await RunToolAsync(request, "dotnet", logger, cancellationToken)

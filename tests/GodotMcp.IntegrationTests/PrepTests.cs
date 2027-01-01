@@ -36,6 +36,13 @@ public sealed partial class PrepTests : IAsyncDisposable
         + "Write-Output 'gate: passed in 1 s (load-adjusted 1 s, ceiling 300 s)'\n"
         + "exit $LASTEXITCODE\n";
 
+    // RunningWrapper taking {ceiling} first, which it notes in a file of its own.
+    private const string CeilingWrapper =
+        "$ceiling = $args[0]\n"
+        + "$args = @($args | Select-Object -Skip 1)\n"
+        + "Add-Content -LiteralPath (Join-Path $PSScriptRoot 'prep-wrapper-ceiling.txt') -Value $ceiling\n"
+        + RunningWrapper;
+
     // A prep wrapper that fails the first Godot command the way a gate does when its marker scan finds an error in the log of a
     // command that exited 0: it appends an ERROR line to {log}, prints the gate's marker verdict line and its FAILED line, and
     // exits 1. A later Godot command, and any other command, passes.
@@ -476,7 +483,7 @@ public sealed partial class PrepTests : IAsyncDisposable
     {
         CancellationToken cancellation = TestContext.Current.CancellationToken;
         CsProbeProject csProbe = Track(CsProbeProject.Unbuilt());
-        string marker = WritePrepWrapper(csProbe.Directory, RunningWrapper);
+        string marker = WritePrepWrapper(csProbe.Directory, CeilingWrapper, "{ceiling}", "{log}");
         string logFolder = Path.Combine(csProbe.Directory, ".godot", "godot-mcp");
 
         IReadOnlyList<string> items = await ProjectPrep.CompileItemsAsync(
@@ -488,6 +495,8 @@ public sealed partial class PrepTests : IAsyncDisposable
 
         Assert.Contains(csProbe.SourcePath("CsProbeNode.cs"), items, StringComparer.OrdinalIgnoreCase);
         Assert.Equal("dotnet.exe", Assert.Single(File.ReadAllLines(marker)), ignoreCase: true);
+        // A gate refuses a command it does not know that asks for more than 120 s.
+        Assert.Equal("120", Assert.Single(File.ReadAllLines(Path.Combine(csProbe.Directory, "prep-wrapper-ceiling.txt"))));
         // The listing's .log, .json and .wrapper.log all go once it succeeds.
         Assert.Empty(Directory.GetFiles(logFolder, "compile-items-*"));
     }
@@ -563,12 +572,16 @@ public sealed partial class PrepTests : IAsyncDisposable
     /// Writes <paramref name="script"/> as the copy's prep wrapper, run by pwsh from the project folder, and commits it with its
     /// godot-mcp.json; returns the file the running wrapper notes each command in.
     /// </summary>
-    private static string WritePrepWrapper(string project, string script)
+    private static string WritePrepWrapper(string project, string script) => WritePrepWrapper(project, script, "{log}");
+
+    /// <summary><see cref="WritePrepWrapper(string, string)"/> with the tokens the wrapper takes before "--".</summary>
+    private static string WritePrepWrapper(string project, string script, params string[] tokens)
     {
+        string arguments = string.Join(", ", tokens.Select(token => $"\"{token}\""));
         File.WriteAllText(Path.Combine(project, "prep-wrapper.ps1"), script);
         File.WriteAllText(
             Path.Combine(project, ProjectProfile.FileName),
-            """{ "prepWrapper": ["pwsh", "-NoProfile", "-File", "prep-wrapper.ps1", "{log}", "--"] }""" + "\n"
+            $$"""{ "prepWrapper": ["pwsh", "-NoProfile", "-File", "prep-wrapper.ps1", {{arguments}}, "--"] }""" + "\n"
         );
         Git.CommitAll(project);
         return Path.Combine(project, "prep-wrapper-ran.txt");

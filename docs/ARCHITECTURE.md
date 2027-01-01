@@ -301,7 +301,7 @@ A reading taken more than two periods after the last sample takes a sample first
 
 The server's own work is its own CPU plus that of a job object (`OwnWork`) that every process it starts joins, used only for accounting: no limits, no kill on close. An attached game joins no job, so it counts as other work.
 
-- **Ceilings**: the prep's C# build, its `dotnet msbuild -getItem:Compile` listing and its Godot import (300 s each), a headless run (60 s; `batch_scene_operations` 120 s), a recording's ffmpeg cut, the launch handshake (15 s), `attach_project`'s `waitSeconds`, `scratch_status`'s `waitSeconds` (1 to 600 s, `ScratchTools.WaitForEndAsync`), `preview_scene`'s 60 s, `batch_drive`'s 300 s, and git (30 s; after git exits its output gets 5 s).
+- **Ceilings**: the prep's C# build and its Godot import (300 s each), its `dotnet msbuild -getItem:Compile` listing (120 s, `ProjectPrep.CompileItemsCeiling`), a headless run (60 s; `batch_scene_operations` 120 s), a recording's ffmpeg cut, the launch handshake (15 s), `attach_project`'s `waitSeconds`, `scratch_status`'s `waitSeconds` (1 to 600 s, `ScratchTools.WaitForEndAsync`), `preview_scene`'s 60 s, `batch_drive`'s 300 s, and git (30 s; after git exits its output gets 5 s).
 
   A sweep's `git commit` has no ceiling, since killing it mid-hook can strand the user's unstaged work in a hook's stash.
 
@@ -407,7 +407,7 @@ The unit tests cover the load with `FakeTimeProvider` and `FakeLoadSource`.
 
   A red build or a failed import refuses the launch with the parsed compiler errors or the log path; an import is refused while another session's game runs on the folder. A build is not: a running game reads its assembly and pdb into memory and holds no file open (`PluginLoadContext.cs` L59-69 in 4.7.2; measured with two games on one CsProbe copy, four rebuilds, each exit 0), and it keeps the code it loaded.
 
-  Logs go to `.godot/godot-mcp/build.log` and `import.log`; each process (the build, the Compile listing, the import) has a 300 s ceiling of load-adjusted time, its backstop and the stall kill, and a killed one refuses the launch saying it `did not finish (<detail>)` with its log.
+  Logs go to `.godot/godot-mcp/build.log` and `import.log`; each process has a ceiling of load-adjusted time (300 s for the build and the import, 120 s for the Compile listing), its backstop and the stall kill, and a killed one refuses the launch saying it `did not finish (<detail>)` with its log.
 - **Profile** (`run_project`, before the launch).
 
   The same file is loaded for every prep about to run a process: `PrepWrapper.Read` loads it for its `prepWrapper`, and `PrepWrapper.Wrap` runs the build, the import and the Compile-items listing through it from the project folder (decision 53). It substitutes `{log}`, `{ceiling}`, `{slot}` (`heavy`, `light` for the listing) and `{cwd}` (the step's own working directory; a process prep whose wrapper holds it starts the wrapper in the project folder).

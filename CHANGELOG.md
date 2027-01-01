@@ -2,6 +2,12 @@
 
 What changed in each version of the godot-mcp server, newest first. The version is `VersionPrefix` in `Directory.Build.props`, and the build stamps the commit after a `+` (`0.3.1+<sha>`). Builds before 0.1.0 carry no version.
 
+## Unreleased
+
+### Fixed
+
+- `validate` on C# files works again in a project whose builds run through a gate, in a fresh worktree too.
+
 ## 0.48.0 - 2026-12-23
 
 ### Added
