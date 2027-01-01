@@ -1050,7 +1050,9 @@ There is no tool for it: Godot's own debug drawing answers, through tools that e
 
   `keepGoing` true (default false; no profile key) plays a scene's next step after one that failed on a pushed error or a matching line, so independent red steps are all reported; a step whose own call failed (the game gone or stuck) still stops the scene. Steps are usually stateful and sequential, so off is the default. With `keepGoing` the wait after the last step runs and the exit is judged too.
 
-  `steps` (an array of tokens, or an object mapping a scene name to such an array; left out, `null` or `{}`: every step) plays only some steps, once each, in ascending order. An array applies to every scene of the call; an object gives each scene it names its own list, and a scene it leaves out plays every step.
+  `steps` (an array of tokens, or an object mapping a scene name to such an array; left out, `null` or `{}`: every step) plays only some steps, once each, in the order given. An array applies to every scene of the call; an object gives each scene it names its own list, and a scene it leaves out plays every step.
+
+  A range plays ascending at its place, and a step selected twice plays once, at its first place. Setup steps (`scratch.setup`, below) play first. `selected`, `stepList` and `details` follow the play order, and each batch follows the same rules. A run that names no steps plays every step ascending; `options.capture.steps` orders nothing.
 
   A lone token (`"2-5"`, `3`, `"name"`) is a one-item list, in `options.steps`, a scene map's value and `options.capture.steps` alike.
 
@@ -1080,15 +1082,15 @@ There is no tool for it: Godot's own debug drawing answers, through tools that e
 
   Every other scene field and the counts stay, so a big run is read for its failures alone. With `background: true` it is refused with "options.only is not read by a background run; pass only to scratch_status, which returns the run's result". Any other value is refused with `only must be "all" or "red", not "<value>"`.
 
-  Steps not named never run, except the scene's setup steps (`scratch.setup`, below), which a partial run plays beside the selected ones; a later step that depends on a skipped step not declared as setup is the caller's choice.
+  Steps not named never run, except the scene's setup steps (`scratch.setup`, below), which a partial run plays ahead of the selected ones; a later step that depends on a skipped step not declared as setup is the caller's choice.
 
-  A scene's `stepList` is one string per step, `"<index> <name>"` with ` (hidden)` after a hidden step's index (`"0 (hidden) fight setup"`). On a run that played part of the scene (`selected` present) it lists only the selected steps, its setup steps left out, so a one-step call on a long scene stays short; a whole run lists every step, and only when the scene has a hidden step. A step token naming no step is refused with the scene's full list.
+  A scene's `stepList` is one string per step, `"<index> <name>"` with ` (hidden)` after a hidden step's index (`"0 (hidden) fight setup"`). On a run that played part of the scene (`selected` present) it lists only the selected steps, in the order they play, its setup steps left out, so a one-step call on a long scene stays short; a whole run lists every step, and only when the scene has a hidden step. A step token naming no step is refused with the scene's full list.
 
   `options.listSteps: true` lists the steps without playing one: each scene's game boots, its steps' names (and hidden marks) are read, and it is stopped. Each scene is `listed` with `steps.played` 0 and its whole `stepList`, hidden step or not; a boot error, a missing scratch protocol or a `pace.steps` key naming two steps is still `red`, zero steps still `no-steps`, `expect` patterns are not checked, and a `known` entry does not apply.
 
   It is refused together with `steps`, `capture`, `watch` or `background: true` (`options.listSteps plays no step, so it takes no options.<key>`), and an all-listed run passes.
 
-  A scene's `selected` lists the indices the call's `steps` named, only when `steps` is given and resolved in that scene; `setup` lists the declared setup steps the run added to that selection, ascending, and is absent when there are none; like `selected`, it says what the run set out to play, so a scene stopped earlier still lists them.
+  A scene's `selected` lists the indices the call's `steps` named, in the order given, only when `steps` is given and resolved in that scene; `setup` lists the declared setup steps the run added to that selection, ascending, and is absent when there are none; like `selected`, it says what the run set out to play, so a scene stopped earlier still lists them.
 
   A `scratch.setup` key is resolved only on a run with `steps`, so a bad key turns its scene red only then. `steps.played` below `steps.total` with `selected` marks a partial run. A `known` scene played in part (by `selected` alone) with every played step green stays `known` with its reason and counts as passed.
 
@@ -1110,7 +1112,9 @@ There is no tool for it: Godot's own debug drawing answers, through tools that e
 
   `memoryCeilings {<Scene>: megabytes}` (the same map as `options.memoryCeilings`, read the same way),
 
-  `setup {<Scene>: [step, ...]}` (the steps a scene's partial run needs for the state the selected steps build on; each step is an index written plainly or a step's exact name, resolved as a `pace.steps` key is; with `options.steps` they play with the selected steps, ascending, and a setup step is judged like any other, `keepGoing` included; without `options.steps` every step plays and `setup` changes nothing; a duplicate entry is deduped).
+  `setup {<Scene>: [step, ...]}` (the steps a scene's partial run needs for the state the selected steps build on; each step is an index written plainly or a step's exact name, resolved as a `pace.steps` key is).
+
+  With `options.steps` setup steps play first, ascending, ahead of the selected steps, even one whose index is higher than a selected step's (one also selected plays only at its given place), and a setup step is judged like any other, `keepGoing` included. Without `options.steps` every step plays and `setup` changes nothing; a duplicate entry is deduped.
 
   The value can instead be an object `{"always": [step, ...], "steps": {"<step>": [step, ...]}}` that keys setup per selected step: `always` is the scene-wide list (the array form's meaning), and each `steps` key, an index written plainly or a step's exact name, lists the setup steps that step needs; `always` and `steps` are each optional but one must be present, each list is non-empty, and an unknown key is refused.
 

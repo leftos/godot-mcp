@@ -8,9 +8,17 @@ What changed in each version of the godot-mcp server, newest first. The version 
 
 - `crop_screenshot` reads 16-bit, palette, greyscale and interlaced PNGs, so renders and downloaded references can be cropped too.
 
+### Changed
+
+- `run_scratches` plays the steps you name in the order you name them, after any setup steps, so you can replay a fault one step leaks into the next.
+
 ### Fixed
 
 - `validate` on C# files works again in a project whose builds run through a gate, in a fresh worktree too.
+
+### For agents
+
+- `run_scratches`: `options.steps` and `--steps` order the run; setup steps play first, and `selected`, `stepList` and `details` follow the play order.
 
 ## 0.48.0 - 2026-12-23
 

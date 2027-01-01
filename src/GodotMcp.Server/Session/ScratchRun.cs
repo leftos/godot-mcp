@@ -230,7 +230,7 @@ internal sealed record ScratchCapture(IReadOnlyList<ScratchStepToken>? Steps)
 }
 
 /// <summary>
-/// A scene's step paces by index, the steps a run plays of them, ascending, the time scale its game runs at and its exit hold:
+/// A scene's step paces by index, the steps a run plays of them, in play order, the time scale its game runs at and its exit hold:
 /// what its ceiling, its wait after the last step played and its kill reason count. A paced step waits its pace in game time, so
 /// at time scale N it takes pace / N of wall time; an until step waits for its condition however long it takes, up to its hang
 /// guard in load-adjusted time (<see cref="GuardOf"/>). The wait after the last step played, the exit hold else that step's
@@ -302,7 +302,7 @@ internal sealed record ScratchWalk(IReadOnlyList<ScratchPace> Paces, IReadOnlyLi
     /// </summary>
     public double RemainingSecondsAtMost(int step)
     {
-        IEnumerable<int> remaining = Played.Where(played => played >= step);
+        IEnumerable<int> remaining = Played.SkipWhile(played => played != step);
         double paced = remaining.Where(played => !UntilSteps.Contains(played)).Sum(played => Paces[played].Seconds) / TimeScale;
         double guarded = remaining.Where(UntilSteps.Contains).Sum(played => GuardOf(played).TotalSeconds);
         return paced + guarded + (AfterSeconds / Math.Min(1, TimeScale));
@@ -383,7 +383,7 @@ internal readonly record struct LineMark(long Stdout, long Stderr);
 
 /// <summary>
 /// A scene's steps as a run resolves them: the indices options.steps selected (null when the call gave no steps), the setup steps
-/// the run added to that selection, and the union it plays, ascending.
+/// the run added to that selection, and the union it plays, in play order.
 /// </summary>
 internal sealed record ScratchSelection(int[]? Selected, int[] Setup, int[] Played);
 
@@ -432,14 +432,14 @@ internal sealed class ScratchStepNames(IReadOnlyList<string> names, IReadOnlySet
 /// before any step plays. A step pace key naming two steps, two keys naming one step, or an options.steps token naming none,
 /// refuses the scene before any step plays; a step pace key naming no step is skipped and named in the scene's warnings. Then
 /// per step it plays (every step, or a partial run's selected steps with the setup steps its profile adds to them,
-/// in ascending order) it calls PlayStep, waits the step's pace in game time (for a root that has GetStepUntil and a step it gives
-/// a condition, plays the step inside one wait_for on that condition instead, PlayStep the wait's call, until it holds, however
-/// long past its pace that is, with a hang guard of <see cref="UntilHangGuard"/> in load-adjusted time; those answers are read
-/// once for every played step before the ceiling's clock starts), reads GetStatus and takes the feed's entries since
-/// the last window, stopping at the first failed step, or with the plan's keep-going only at one whose call failed; after the last
-/// step played it holds the exit, that step's pace once more (the longer of its game time and its wall time) or the scene's exit
-/// hold, measured by the bridge in game time from that step's cut, which prints the hold's end marker itself; then it stops the
-/// game gracefully and reads the lines it printed after the steps.
+/// the setup steps first, then the others in the order given) it calls PlayStep, waits the step's pace in game time (for a root that
+/// has GetStepUntil and a step it gives a condition, plays the step inside one wait_for on that condition instead, PlayStep the
+/// wait's call, until it holds, however long past its pace that is, with a hang guard of <see cref="UntilHangGuard"/> in
+/// load-adjusted time; those answers are read once for every played step before the ceiling's clock starts), reads GetStatus and
+/// takes the feed's entries since the last window, stopping at the first failed step, or with the plan's keep-going only at one
+/// whose call failed; after the last step played it holds the exit, that step's pace once more (the longer of its game time and its
+/// wall time) or the scene's exit hold, measured by the bridge in game time from that step's cut, which prints the hold's end marker
+/// itself; then it stops the game gracefully and reads the lines it printed after the steps.
 /// Each window of output (the launch, each step, the pace after the last) ends at a marker line the game prints to stdout
 /// and to stderr, since the two streams arrive apart. The session stays in the registry, stopped, so get_debug_output can
 /// read it.
@@ -814,12 +814,12 @@ internal sealed class ScratchRun
     }
 
     /// <summary>
-    /// The steps <paramref name="tokens"/> select among those <paramref name="names"/> lists, ascending, each once; or why a token
+    /// The steps <paramref name="tokens"/> select among those <paramref name="names"/> lists, in the tokens' order, each once; or why a token
     /// selects no step. A number is an index; a string is an index spelled plainly, else a step's exact name, else a range.
     /// </summary>
     internal static (int[] Indices, string? Error) ResolveSteps(IReadOnlyList<ScratchStepToken> tokens, string scene, ScratchStepNames names)
     {
-        SortedSet<int> played = [];
+        List<int> played = [];
         foreach (ScratchStepToken token in tokens)
         {
             (IEnumerable<int> steps, string? error) = TokenSteps(token, StepsTokenLabel, scene, names);
@@ -828,10 +828,10 @@ internal sealed class ScratchRun
                 return ([], error);
             }
 
-            played.UnionWith(steps);
+            played.AddRange(steps);
         }
 
-        return ([.. played], null);
+        return ([.. played.Distinct()], null);
     }
 
     /// <summary>
@@ -2090,7 +2090,7 @@ internal sealed class ScratchRun
         string? error = setupError ?? stepsError;
         return error is not null
             ? (new ScratchSelection(null, [], []), error)
-            : (new ScratchSelection(played, [.. setup.Except(played)], [.. played.Union(setup).Order()]), null);
+            : (new ScratchSelection(played, [.. setup.Except(played)], [.. setup.Except(played), .. played]), null);
     }
 
     /// <summary>
@@ -2137,7 +2137,7 @@ internal sealed class ScratchRun
         name is JsonValue value && value.TryGetValue(out string? text) ? text : name?.ToJsonString() ?? string.Empty;
 
     /// <summary>
-    /// Plays each step to play, in ascending order, each waiting its own pace, until one fails; after the last one played,
+    /// Plays each step to play, in the walk's order, each waiting its own pace, until one fails; after the last one played,
     /// holds the scene's exit hold, else that step's pace once more, the longer of its game time and its wall time, which the
     /// bridge measures from that step's cut (<see cref="HoldOf"/>). A derived ceiling is released as the hold starts, which its
     /// own stall guard bounds (<see cref="AwaitHoldAsync"/>); a given one is not.

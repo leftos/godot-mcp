@@ -415,14 +415,18 @@ The user's two Godot projects (opening-hand and delve-the-dungeon, both C#, Godo
       A `run_scratches` result or `scratch_status` status over 20000 characters has scenes' `details` replaced by `detailsOmitted` (green scenes first, from the last scene) until it fits, and a foreground `run_scratches` writes the whole result to a file under `.godot/godot-mcp` (the newest 20 kept) that `full` names. Two game repos' results ran to 53.8k and 127.6k characters and passed the client's size limit.
 
       Ruled out: `details: true` becoming compact (it would silently drop green steps' detail for current callers), a configurable cap (an agent sets it high and the problem returns), and `[scratch]` lines on every green step of the default result (every result grows).
-    - **`options.steps` plays only the steps it names, once each in ascending order**, so one step of a long scene can be rerun without the rest. A token is a number (an index) or a string read as a plain index, then an exact step name, then an inclusive ASCII-digit range `"2-5"` (`03` and `+3` are names, a name wins over a range).
+    - **`options.steps` plays only the steps it names, once each in the order given** (GMCP-694; an orchestrator decision), so one step of a long scene can be rerun without the rest, and naming two steps in a chosen order replays a fault one leaks into the next. A range plays ascending at its place, a step selected twice plays once at its first place, and a run that names no steps plays every step ascending.
+
+      A token is a number (an index) or a string read as a plain index, then an exact step name, then an inclusive ASCII-digit range `"2-5"` (`03` and `+3` are names, a name wins over a range).
 
       The index base stays 0 (GMCP-649; an orchestrator decision): an index is the game's own `PlayStep(i)` index, so the descriptions name it ("counted from 0", "the first step is 0") and every refusal that lists a scene's steps says "numbered from 0". `options.capture.steps` resolves its tokens as `options.steps` does, ranges included, but keeps its own duplicate handling: a step covered twice is shot once, not refused.
 
       Malformed input (an empty array, a bad type, a negative or non-integer number, a reversed range, a duplicate) is refused before launch; a token matching no step, a range past the end or a shared name makes that scene red at index -1, since names are known only after launch, and the other scenes still play.
 
       A scene played in part reports `selected`, and a `known` scene whose played steps are all green stays `known` and passes: `known-now-green` needs every step played, since a partial run cannot show that the whole scene is fixed. Ruled out: running the unnamed steps anyway and skipping a step's dependents for the caller (whether a step needs an earlier one is the caller's call).
-    - **A scene's setup is declared in the profile (`scratch.setup {<Scene>: [step, ...]}`), not inferred and not a protocol method**: a partial run plays those steps beside the selected ones, ascending, and reports the unselected ones as `setup`, leaving `selected` the call's own choice (a `known` scene's "played in part" rule reads `selected` alone).
+    - **A scene's setup is declared in the profile (`scratch.setup {<Scene>: [step, ...]}`), not inferred and not a protocol method**: a partial run plays those steps first, ascending, ahead of the selected ones (one also selected plays only at its given place), so the selected ones find the state they build,
+
+      It reports the unselected ones as `setup`, leaving `selected` the call's own choice (a `known` scene's "played in part" rule reads `selected` alone).
 
       The value may also be `{always, steps}`: `steps` keys a step's own setup list by the step that needs it, applied only when that step is selected on a partial run, unioned with the scene-wide `always` list.
 

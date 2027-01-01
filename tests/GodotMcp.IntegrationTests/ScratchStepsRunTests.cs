@@ -204,6 +204,42 @@ public sealed class ScratchStepsRunTests : ScratchRunBase
     }
 
     [Fact(Timeout = TestTimeouts.OwnLaunchMs)]
+    public async Task StepsPlayInTheOrderGiven()
+    {
+        CopyFolder(Path.Combine(RepoPaths.InputProbe, "scratch_setup"), Path.Combine(_probe.Directory, "scratch"));
+        await File.WriteAllTextAsync(
+            Path.Combine(_probe.Directory, ProjectProfile.FileName),
+            """{ "scratch": { "folder": "scratch" } }""",
+            TestContext.Current.CancellationToken
+        );
+
+        JsonObject reversed = Single(
+            await RunAsync(
+                _probe.Directory,
+                ["ScratchSetupNeeded"],
+                new ScratchOptions(Details: FullDetails, KeepGoing: true, Steps: Tokens("""["use", "build"]""")),
+                TestContext.Current.CancellationToken
+            )
+        );
+        JsonObject ordered = Single(
+            await RunAsync(
+                _probe.Directory,
+                ["ScratchSetupNeeded"],
+                new ScratchOptions(Details: FullDetails, Steps: Tokens("""["build", "use"]""")),
+                TestContext.Current.CancellationToken
+            )
+        );
+
+        Assert.True(reversed["verdict"]!.GetValue<string>() == "red", reversed.ToJsonString());
+        Assert.Equal(["use", "build"], reversed["details"]!.AsArray().Select(step => step!["name"]!.GetValue<string>()));
+        Assert.Equal([1, 0], Indices(reversed["selected"]!));
+        Assert.Contains("use ran before build", reversed["failedAt"]!["error"]!.GetValue<string>(), StringComparison.Ordinal);
+        Assert.True(ordered["verdict"]!.GetValue<string>() == "green", ordered.ToJsonString());
+        Assert.Equal(["build", "use"], ordered["details"]!.AsArray().Select(step => step!["name"]!.GetValue<string>()));
+        Assert.Equal([0, 1], Indices(ordered["selected"]!));
+    }
+
+    [Fact(Timeout = TestTimeouts.OwnLaunchMs)]
     public async Task APerStepSetupListPlaysOnlyWhenItsStepIsSelected()
     {
         CopyFolder(Path.Combine(RepoPaths.InputProbe, "scratch_setup"), Path.Combine(_probe.Directory, "scratch"));

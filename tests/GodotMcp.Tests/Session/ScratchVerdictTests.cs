@@ -1698,10 +1698,10 @@ public sealed class ScratchVerdictTests
     [InlineData("[\"last\"]", new[] { 3 })]
     [InlineData("[\"3\"]", new[] { 3 })]
     [InlineData("[\"1-2\"]", new[] { 1, 2 })]
-    [InlineData("[3, \"calm\"]", new[] { 0, 3 })]
+    [InlineData("[3, \"calm\"]", new[] { 3, 0 })]
     [InlineData("[\"0-1\", 1]", new[] { 0, 1 })]
-    [InlineData("[\"2-3\", \"0-2\"]", new[] { 0, 1, 2, 3 })]
-    public void StepsPlayTheUnionOfTheirTokensInAscendingOrderEachOnce(string steps, int[] played)
+    [InlineData("[\"2-3\", \"0-2\"]", new[] { 2, 3, 0, 1 })]
+    public void StepsPlayTheUnionOfTheirTokensInTheOrderGivenEachOnce(string steps, int[] played)
     {
         (int[] indices, string? error) = ScratchRun.ResolveSteps(Tokens(steps), "TwoRed", TwoRed);
 

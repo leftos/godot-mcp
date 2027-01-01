@@ -89,7 +89,7 @@ internal sealed record ScratchObservation(string Scene, string Session, double P
     public IReadOnlyList<string?> StepPaceReasons { get; init; } = [];
 
     /// <summary>
-    /// The indices options.steps selected, ascending; null when the call gave no steps or the scene was refused before its steps
+    /// The indices options.steps selected, in the order given; null when the call gave no steps or the scene was refused before its steps
     /// were resolved (a pace.steps key naming two steps or an options.steps token naming none included).
     /// </summary>
     public IReadOnlyList<int>? Selected { get; init; }
@@ -367,7 +367,7 @@ internal sealed record ScratchSceneResult(string Scene, string Verdict, ScratchS
     public string? Log { get; init; }
 
     /// <summary>
-    /// The indices options.steps selected and the scene played from, ascending; null when the call gave no steps or the scene
+    /// The indices options.steps selected and the scene played from, in the order given; null when the call gave no steps or the scene
     /// was refused before its steps were resolved (a pace.steps key naming two steps or an options.steps token naming none included).
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

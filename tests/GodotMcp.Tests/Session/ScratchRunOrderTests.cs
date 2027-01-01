@@ -107,7 +107,7 @@ public sealed class ScratchRunOrderTests
         Assert.Null(error);
         Assert.Equal([1], selection.Selected!);
         Assert.Equal([0, 2], selection.Setup);
-        Assert.Equal([0, 1, 2], selection.Played);
+        Assert.Equal([0, 2, 1], selection.Played);
     }
 
     [Fact]
@@ -123,7 +123,7 @@ public sealed class ScratchRunOrderTests
     }
 
     [Fact]
-    public void TwoSelectedStepsListsUnionAscendingAndDeduplicated()
+    public void TwoSelectedStepsListsPlayAscendingAheadOfThemDeduplicated()
     {
         ScratchScenePlan scene = Scene("A", 0.5) with { Setup = Setup([], ("fight", ["4", "batch"]), ("note", ["batch"])) };
 
@@ -135,7 +135,7 @@ public sealed class ScratchRunOrderTests
 
         Assert.Null(error);
         Assert.Equal([2, 4], selection.Setup);
-        Assert.Equal([1, 2, 3, 4], selection.Played);
+        Assert.Equal([2, 4, 1, 3], selection.Played);
     }
 
     [Fact]
@@ -151,7 +151,7 @@ public sealed class ScratchRunOrderTests
 
         Assert.Null(error);
         Assert.Equal([0, 3], selection.Setup);
-        Assert.Equal([0, 1, 2, 3], selection.Played);
+        Assert.Equal([0, 3, 1, 2], selection.Played);
     }
 
     [Fact]
@@ -163,7 +163,7 @@ public sealed class ScratchRunOrderTests
 
         Assert.Null(error);
         Assert.Equal([2], selection.Setup);
-        Assert.Equal([1, 2], selection.Played);
+        Assert.Equal([2, 1], selection.Played);
     }
 
     [Fact]
@@ -175,7 +175,7 @@ public sealed class ScratchRunOrderTests
 
         Assert.Null(error);
         Assert.Equal([1], selection.Setup);
-        Assert.Equal([0, 1], selection.Played);
+        Assert.Equal([1, 0], selection.Played);
     }
 
     [Fact]
@@ -243,6 +243,68 @@ public sealed class ScratchRunOrderTests
         Assert.Equal([0, 1], selection.Selected!);
         Assert.Empty(selection.Setup);
         Assert.Equal([0, 1], selection.Played);
+    }
+
+    [Fact]
+    public void AReversedPairPlaysInTheOrderGivenASelectedSetupStepAtItsPlace()
+    {
+        ScratchScenePlan scene = Scene("A", 0.5) with { Setup = new ScratchSetup(["build"]) };
+
+        (ScratchSelection selection, string? error) = ScratchRun.SelectSteps(scene, Steps("""["use", "build"]"""), ["build", "use", "note"]);
+
+        Assert.Null(error);
+        Assert.Equal([1, 0], selection.Selected!);
+        Assert.Empty(selection.Setup);
+        Assert.Equal([1, 0], selection.Played);
+    }
+
+    [Fact]
+    public void ARangeBetweenTwoNamesPlaysAscendingAtItsPlace()
+    {
+        (ScratchSelection selection, string? error) = ScratchRun.SelectSteps(
+            Scene("A", 0.5),
+            Steps("""["note", "1-2", "open"]"""),
+            ["open", "build", "fight", "batch", "note"]
+        );
+
+        Assert.Null(error);
+        Assert.Equal([4, 1, 2, 0], selection.Selected!);
+        Assert.Equal([4, 1, 2, 0], selection.Played);
+    }
+
+    [Fact]
+    public void AStepTwoTokensSelectPlaysOnceAtItsFirstPlace()
+    {
+        (ScratchSelection selection, string? error) = ScratchRun.SelectSteps(
+            Scene("A", 0.5),
+            Steps("""["2-3", "1-4", "batch"]"""),
+            ["open", "build", "fight", "batch", "note"]
+        );
+
+        Assert.Null(error);
+        Assert.Equal([2, 3, 1, 4], selection.Selected!);
+        Assert.Equal([2, 3, 1, 4], selection.Played);
+    }
+
+    [Fact]
+    public void ASetupStepPlaysAheadOfASelectedStepWithALowerIndex()
+    {
+        ScratchScenePlan scene = Scene("A", 0.5) with { Setup = new ScratchSetup(["note"]) };
+
+        (ScratchSelection selection, string? error) = ScratchRun.SelectSteps(scene, Steps("""["build"]"""), ["build", "use", "note"]);
+
+        Assert.Null(error);
+        Assert.Equal([2], selection.Setup);
+        Assert.Equal([2, 0], selection.Played);
+    }
+
+    [Fact]
+    public void TheSecondsLeftOfADescendingSelectionAreTakenByPlaceInIt()
+    {
+        ScratchWalk walk = new([new(1, null), new(2, null), new(4, null)], [2, 0], 1);
+
+        Assert.Equal(4 + 1 + 1, walk.RemainingSecondsAtMost(2));
+        Assert.Equal(1 + 1, walk.RemainingSecondsAtMost(0));
     }
 
     [Fact]
