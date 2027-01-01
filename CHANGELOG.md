@@ -2,7 +2,7 @@
 
 What changed in each version of the godot-mcp server, newest first. The version is `VersionPrefix` in `Directory.Build.props`, and the build stamps the commit after a `+` (`0.3.1+<sha>`). Builds before 0.1.0 carry no version.
 
-## Unreleased
+## 0.49.0 - 2027-01-01
 
 ### Added
 
@@ -22,7 +22,13 @@ What changed in each version of the godot-mcp server, newest first. The version 
 ### For agents
 
 - `run_scratches`: `options.steps` and `--steps` order the run; setup steps play first, and `selected`, `stepList` and `details` follow the play order.
-- A game that still runs but has lost its bridge connection says so and names `stop_project`, where calls used to answer that no session was running.
+- `run_project`, `preview_scene`, `run_scratches` and a quiet `attach_project` or `arm_project`: the game opens windowed, whatever mode the project sets, and its `application/config/project_settings_override` file is not read.
+- `run_project`: to play with the player's own settings file, pass its path as `options.projectSettings {"application/config/project_settings_override": …}`; `display/window/size/mode` is still refused.
+- `validate` on `.cs` targets: its project query asks a `prepWrapper` gate for 120 s, so building the project by hand first is no longer needed.
+- `snapshot_subtree` and every other call: a reply over 16 MB fails with "ask for less", and the session lives on; pass `properties` or a smaller `node`.
+- Any call to a game that runs on without its bridge says so and names `stop_project`, where it used to say that no session was running.
+- `crop_screenshot`: 16-bit, palette, greyscale and interlaced PNGs are read, so a separate crop script for them is no longer needed.
+- `run_csharp`: `options.usings` takes an alias, `"Timer = System.Timers.Timer"`; an alias inside the snippet still does not compile.
 
 ## 0.48.0 - 2026-12-23
 
