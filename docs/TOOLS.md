@@ -69,6 +69,8 @@ For an agent driving a Godot project through this server: which tool fits a job,
   An editor session (`run_editor`) is a fourth kind: the Godot editor with the bridge inside it. It writes no `override.cfg` either, so the folder's quiet and shut-out rules do not bind it, and the runtime tools act on the editor's own windows (see `run_editor`).
 
   Two sessions on one folder need distinct names: pass `options.session` to `run_project`, `run_editor` or `attach_project`. The headless tools and `preview_scene` take `projectPath` instead and no session.
+- **A reply holds at most 16 MB.** A command whose reply is larger fails and the game runs on: `the reply is N bytes, over the 16777216 one bridge frame holds, so it was not sent and the game runs on; ask for less: a smaller subtree or range, fewer nodes, or named properties`.
+- **A lost bridge.** When a launched game's bridge connection has ended while its process still runs, a call says so in place of `No Godot session is running`: `stop_project` ends the game, then `run_project` starts it again.
 - **Calls sent in one turn run at once.** A client may send a turn's tool calls together, and the server runs each as it arrives: only input tools wait for one another (one input call at a time per session). Calls whose order matters, such as a game method that must finish before the next call starts it again, go in separate turns or as the steps of one `batch_drive`, which runs them in order.
 
   **The call lane.** A session runs one request that runs game code through a call at a time. A second one while the first runs is refused at once, never queued: `session '<name>' is running <what> for <n.n> s; send this call after it returns, or chain both as steps of one batch_drive.`
@@ -2220,7 +2222,7 @@ A `click` releases one frame after its press; a `drag` or a held `mouse_button` 
 
 - **Does:** captures a live subtree for a later `diff_snapshots`: every node under `node` (default the current scene's root), keyed by its path from that node (`.` for itself), with the properties the inspector shows and its groups (sorted, internal `_` ones left out). Returns `{snapshotId, node, nodeCount}`, not the data.
 - **Use:** before an action whose effects you cannot list in advance. `options {properties, ignore, maxNodes}`: `properties` narrows each node to those names (read even when the inspector hides them; `groups` only when named), `ignore` drops names, `maxNodes` (default 2000) refuses a bigger subtree with its count.
-- **Edges:** snapshots are of the running game only, held per session, the 16 most recently used, `get_game_state`'s kept reads among them; ids (`s1`, `s2`, …) never repeat in a session, and every snapshot is dropped when the run stops, exits or restarts, or when an attached game's connection ends. Inside one `batch_drive`, a later step cannot read an earlier step's `snapshotId`, since arguments are fixed before the batch runs.
+- **Edges:** snapshots are of the running game only, held per session, the 16 most recently used, `get_game_state`'s kept reads among them; ids (`s1`, `s2`, …) never repeat in a session, and every snapshot is dropped when the run stops, exits or restarts, or when an attached game's connection ends. A capture over the 16 MB reply limit is refused ([Rules every tool shares](#rules-every-tool-shares)): take a smaller `node` or name `properties`. Inside one `batch_drive`, a later step cannot read an earlier step's `snapshotId`, since arguments are fixed before the batch runs.
 
 ### `diff_snapshots`
 

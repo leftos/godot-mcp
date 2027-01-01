@@ -802,6 +802,38 @@ public sealed class InspectionTests(CsProbeBuild csProbe, SharedProbeSession sha
         Assert.Contains($"'{Probe}' has 5 nodes in its subtree, more than maxNodes (1)", tooLarge.Message, StringComparison.Ordinal);
     }
 
+    [Fact(Timeout = TestTimeoutMs)]
+    public async Task AReplyTooLargeForOneFrameIsRefusedAndTheGameRunsOn()
+    {
+        // 20 hidden labels of a million characters each: a snapshot of them holds more text than one frame does.
+        CancellationToken cancellation = TestContext.Current.CancellationToken;
+        try
+        {
+            await RunAsync(
+                _tools,
+                "var big := Node.new()\n\tbig.name = \"Big\"\n\tfor index in 20:\n\t\tvar label := Label.new()\n\t\t"
+                    + "label.visible = false\n\t\tlabel.text = \"a\".repeat(1000000)\n\t\tbig.add_child(label)\n\t"
+                    + "scene_tree.root.add_child(big)\n\treturn true",
+                cancellation
+            );
+
+            McpException refused = await Assert.ThrowsAsync<McpException>(() => SnapshotAsync("/root/Big"));
+            JsonNode tree = await TreeAsync(null, null, null);
+
+            Assert.Contains("over the 16777216 one bridge frame holds", refused.Message, StringComparison.Ordinal);
+            Assert.NotEmpty(tree["nodes"]!.AsArray());
+        }
+        finally
+        {
+            // The game is shared with the class's other tests, which would pay for the text in every read of the whole tree.
+            await RunAsync(
+                _tools,
+                "var big := scene_tree.root.get_node_or_null(\"Big\")\n\tif big:\n\t\tbig.queue_free()\n\treturn true",
+                cancellation
+            );
+        }
+    }
+
     private async Task<JsonNode> SnapshotAsync(string? node, SnapshotOptions? options = null) =>
         JsonNode.Parse(await _tools.SnapshotSubtreeAsync(node, options, cancellationToken: TestContext.Current.CancellationToken))!;
 

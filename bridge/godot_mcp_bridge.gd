@@ -6,15 +6,12 @@ extends Node
 ## project path and its own process id, then answers the server's requests. A game run_project
 ## did not launch finds the port and token in the attach file attach_project writes instead;
 ## with neither, a game with a window in an armed folder waits dormant for a join
-## (godot_mcp_dormant.gd), and any other game's bridge stays off. Frames are a 4-byte
-## big-endian length followed by UTF-8 JSON. Requests are {id, command, params}; replies are
-## {id, ok: true, result} or {id, ok: false, error}. The errors and warnings the game logs
-## (godot_mcp_logger.gd) go out as {type: "errors", entries, dropped} frames without an id,
-## each frame, and before every reply, so a command's errors reach the server before its reply.
+## (godot_mcp_dormant.gd), and any other game's bridge stays off. Requests are {id, command,
+## params}; replies {id, ok: true, result} or {id, ok: false, error} (framed by
+## godot_mcp_wire.gd). Logged errors and warnings (godot_mcp_logger.gd) go out as {type: "errors",
+## entries, dropped} frames without an id, each frame and before every reply, so ahead of it.
 
 const HOST := "127.0.0.1"
-const HEADER_BYTES := 4
-const MAX_FRAME_BYTES := 16 * 1024 * 1024
 const GAMEPAD_SCRIPT := "godot_mcp_gamepad.gd"
 const INPUT_SCRIPT := "godot_mcp_input.gd"
 const RAW_EVENTS_SCRIPT := "godot_mcp_raw_events.gd"
@@ -40,6 +37,7 @@ const AUDIO_SCRIPT := "godot_mcp_audio.gd"
 const WATCH_SCRIPT := "godot_mcp_watch.gd"
 const EDITOR_MODE_SCRIPT := "godot_mcp_editor_mode.gd"
 const EDITOR_SCRIPT := "godot_mcp_editor.gd"
+const WIRE_SCRIPT := "godot_mcp_wire.gd"
 ## The commands a cancel request can end early, answering the request at once for a run_script it
 ## stops and a call_method it stops awaiting (_cancel); the server cancels one when its
 ## load-adjusted allowance passes before the request's backstopMs.
@@ -127,6 +125,8 @@ var _item_targets: GDScript
 ## The class reader (godot_mcp_class_info.gd beside this script), static functions called on the
 ## script itself: describe_class.
 var _class_info: GDScript
+## The wire frames (godot_mcp_wire.gd beside this script), static functions called on the script.
+var _wire: GDScript
 ## Every command's handler, func(id, params), by command name (_command_handlers).
 var _handlers: Dictionary = {}
 ## The editor mode (godot_mcp_editor_mode.gd beside this script), static functions called on the
@@ -186,6 +186,7 @@ func _init() -> void:
 	while script.resource_path.is_empty() and script.get_base_script() != null:
 		script = script.get_base_script()
 	_script_dir = script.resource_path.get_base_dir()
+	_wire = load(_script_dir.path_join(WIRE_SCRIPT)) as GDScript
 	_dormant_script = load(_script_dir.path_join(DORMANT_SCRIPT)) as GDScript
 	_window = load(_script_dir.path_join(WINDOW_SCRIPT)) as GDScript
 	_close = (load(_script_dir.path_join(CLOSE_SCRIPT)) as GDScript).new()
@@ -543,22 +544,18 @@ func _is_real_pointer_event(event: InputEvent) -> bool:
 
 
 func _read_frames() -> void:
-	var available: int = _stream.get_available_bytes()
-	if available > 0:
-		var chunk: Array = _stream.get_partial_data(available)
-		if chunk[0] == OK:
-			_buffer.append_array(chunk[1])
-	while _buffer.size() >= HEADER_BYTES and not (_editor != null and _editor.busy):
-		var length: int = (_buffer[0] << 24) | (_buffer[1] << 16) | (_buffer[2] << 8) | _buffer[3]
-		if length > MAX_FRAME_BYTES:
+	_buffer.append_array(_wire.received(_stream))
+	while _buffer.size() >= _wire.HEADER_BYTES and not (_editor != null and _editor.busy):
+		var length: int = _wire.frame_length(_buffer)
+		if length > _wire.MAX_FRAME_BYTES:
 			push_error("godot-mcp bridge: a frame of %d bytes is over the limit; closing." % length)
 			_stream.disconnect_from_host()
 			_end_connection()
 			return
-		if _buffer.size() < HEADER_BYTES + length:
+		if _buffer.size() < _wire.HEADER_BYTES + length:
 			return
-		var payload: PackedByteArray = _buffer.slice(HEADER_BYTES, HEADER_BYTES + length)
-		_buffer = _buffer.slice(HEADER_BYTES + length)
+		var payload := _buffer.slice(_wire.HEADER_BYTES, _wire.HEADER_BYTES + length)
+		_buffer = _buffer.slice(_wire.HEADER_BYTES + length)
 		_handle_frame(payload.get_string_from_utf8())
 
 
@@ -993,6 +990,9 @@ func _process_frames() -> int:
 func _send(message: Dictionary) -> void:
 	if _stream == null or not _hello_sent:
 		return
-	var payload: PackedByteArray = JSON.stringify(message).to_utf8_buffer()
+	var payload: PackedByteArray = _wire.payload_of(message)
+	if payload.is_empty():
+		push_warning("godot-mcp bridge: dropped a frame too large to send.")
+		return
 	_stream.put_u32(payload.size())
 	_stream.put_data(payload)

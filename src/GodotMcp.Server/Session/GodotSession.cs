@@ -70,6 +70,11 @@ internal sealed partial class GodotSession(SessionSpec spec, SessionRegistry reg
     /// <summary>What a runtime tool says when no session answers.</summary>
     public const string NoneRunning = "No Godot session is running; start one with run_project or attach_project.";
 
+    /// <summary>What a runtime tool says when the game's process runs on without its bridge connection.</summary>
+    public const string BridgeLost =
+        "The game's bridge connection has ended while its process still runs, so no call reaches it: it is quitting, or it no longer "
+        + "answers. stop_project ends it; then start it again with run_project.";
+
     private static readonly TimeSpan ShutdownReplyTimeout = TimeSpan.FromSeconds(2);
 
     /// <summary>The most a game that quit is given for its bridge connection to close before it is disposed.</summary>
@@ -769,7 +774,12 @@ internal sealed partial class GodotSession(SessionSpec spec, SessionRegistry reg
                 );
         }
 
-        return _run is { IsRunning: true, Connection: { IsOpen: true } live } ? live : throw new SessionException(NoneRunning);
+        return _run switch
+        {
+            { IsRunning: true, Connection: { IsOpen: true } live } => live,
+            { IsRunning: true, Connection: not null } => throw new SessionException(BridgeLost),
+            _ => throw new SessionException(NoneRunning),
+        };
     }
 
     /// <summary>Whether the live run's bridge connection still awaits the reply to request <paramref name="id"/>; false with no live run.</summary>

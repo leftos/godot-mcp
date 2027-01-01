@@ -215,6 +215,19 @@ public sealed class ScratchHoldWaitTests
     }
 
     [Fact]
+    public async Task AProbeThatFindsTheBridgeLostBeforeTheConnectionReportsItsEndIsTheClosedFallback()
+    {
+        Rig rig = new();
+        TaskCompletionSource closed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        Outcome outcome = await rig.RunAsync(() => NotYet, _ => throw new SessionException(GodotSession.BridgeLost), closed.Task);
+
+        Assert.Equal(ClosedError, outcome.Error);
+        Assert.True(outcome.Closed);
+        Assert.Null(outcome.Marked);
+    }
+
+    [Fact]
     public async Task AProbeThatFindsNoLiveRunAfterTheMarkersLandedReportsTheMarkers()
     {
         Rig rig = new();

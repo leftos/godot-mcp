@@ -422,6 +422,7 @@ Prefer it for any change of more than one edit, then `validate`, then `preview_s
 
 - A call refused for want of a session: `list_sessions`, then pass `session`, on this call and every later one.
 - The game crashed or "the connection ended": `get_debug_output`, then `get_errors`.
+- "The game's bridge connection has ended while its process still runs": `stop_project`, then `run_project`.
 - "Paused under a debugger": a debugger holds the game at a breakpoint; continue it there (the `debug-live` skill), never restart it. A debugger attaches to `list_sessions`' `gameProcessId`, not `processId`; `stop_project` ends its debug session too.
 - A class you do not know (an engine node, or the game's own `class_name`): `describe_class` lists its properties, typed method signatures and signals, from the running game or headless, and suggests close names for a typo.
 - A value that moves over time (a tween, a velocity, the focus owner): `watch {action: "run", tracks: {properties: [{node, property}]}, window: {frames: 60}}` samples it each frame in one call and returns only the changes, with `min`/`max` and the frames they came at; an expression track (`{name, expression: "root.gui_get_focus_owner()"}`) watches what is no property, and `minDelta` thins a value that moves every frame.

@@ -15,10 +15,12 @@ What changed in each version of the godot-mcp server, newest first. The version 
 ### Fixed
 
 - `validate` on C# files works again in a project whose builds run through a gate, in a fresh worktree too.
+- A reply too large for the bridge, such as `snapshot_subtree` of a whole large scene, is refused with how to narrow it, and no longer ends the session.
 
 ### For agents
 
 - `run_scratches`: `options.steps` and `--steps` order the run; setup steps play first, and `selected`, `stepList` and `details` follow the play order.
+- A game that still runs but has lost its bridge connection says so and names `stop_project`, where calls used to answer that no session was running.
 
 ## 0.48.0 - 2026-12-23
 

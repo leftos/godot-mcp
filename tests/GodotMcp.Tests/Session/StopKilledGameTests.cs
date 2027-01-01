@@ -25,7 +25,7 @@ namespace GodotMcp.Tests.Session;
 /// says so.
 /// </summary>
 [Collection(LaunchRefusesNoGlTests.GodotPathCollection)]
-public sealed class StopKilledGameTests : IAsyncDisposable
+public sealed partial class StopKilledGameTests : IAsyncDisposable
 {
     private const string StillUsesTheFolder = "; its project folder stays in use until it is gone.";
     private const string OwnersList = "override-folders.txt";

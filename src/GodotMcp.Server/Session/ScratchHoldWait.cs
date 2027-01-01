@@ -141,10 +141,11 @@ internal sealed class ScratchHoldWait(LoadClock clock, HoldWaitTerms terms, Func
 
     /// <summary>
     /// Whether a failed ask means the game is gone: the connection closed, its error a connection one, or a probe that found no
-    /// live run at all, the process having exited before the read loop saw its end of the connection.
+    /// live run at all, the process having exited before the read loop saw its end of the connection, or found the run's
+    /// bridge connection ended.
     /// </summary>
     private static bool ConnectionIsGone(Exception e, Task closed) =>
-        e is IOException || closed.IsCompleted || e is SessionException { Message: GodotSession.NoneRunning };
+        e is IOException || closed.IsCompleted || e is SessionException { Message: GodotSession.NoneRunning or GodotSession.BridgeLost };
 
     /// <summary>
     /// The closed fallback after the game is gone: the markers one more read finds, else the closed error as closed, so a marker
