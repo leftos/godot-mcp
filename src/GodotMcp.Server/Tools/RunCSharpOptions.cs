@@ -2,9 +2,12 @@ using System.ComponentModel;
 
 namespace GodotMcp.Server.Tools;
 
-/// <summary>run_csharp's extra namespaces, how long it awaits the snippet, and how it writes the value.</summary>
+/// <summary>run_csharp's extra namespaces and aliases, how long it awaits the snippet, and how it writes the value.</summary>
 internal sealed record RunCSharpOptions(
-    [property: Description("Namespaces to add to the default usings, as dotted names: [\"System.Text\", \"System.Collections.Immutable\"].")]
+    [property: Description(
+        "Namespaces to add to the default usings, as dotted names, or aliases for types that share a name: "
+            + "[\"System.Text\", \"Timer = System.Timers.Timer\"]."
+    )]
         string[]? Usings = null,
     [property: Description("How long to wait for the snippet to finish, in milliseconds, 1 to 120000, load-adjusted; 10000 by default.")]
         int? TimeoutMs = null,

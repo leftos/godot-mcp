@@ -2164,7 +2164,7 @@ A `click` releases one frame after its press; a `drag` or a held `mouse_button` 
 
   Also in scope, unqualified: `Log(value)`, which adds one line to the run's log (thread-safe; `null` logs as `null`; an entry is cut at 1000 characters with `… (N more characters)`; the first 200 lines are kept and the count past them comes back as `logOmitted`).
 
-  A run that logged answers `log` (the entries) beside `value`, `logOmitted` when lines were dropped, and `errors` when the game raised any. Usings: `System`, `System.Linq`, `System.Collections.Generic`, `System.Threading.Tasks`, `Godot` and the game's root namespace, plus `options.usings`. `options {usings, timeoutMs, keep, maxDepth}`.
+  A run that logged answers `log` (the entries) beside `value`, `logOmitted` when lines were dropped, and `errors` when the game raised any. Usings: `System`, `System.Linq`, `System.Collections.Generic`, `System.Threading.Tasks`, `Godot` and the game's root namespace, plus `options.usings`, whose entries are namespaces or aliases for types that share a name (`["System.Text", "Timer = System.Timers.Timer"]`). `options {usings, timeoutMs, keep, maxDepth}`.
 - **Use:** what the `cs_*` tools cannot say in one call: building a record and passing it to a method (`t.Bind(new Update(...))`), a loop, several calls whose results feed each other, awaiting a game `Task`.
 
   Public and internal members of the game's assemblies (and GodotSharp's) are named directly, as code inside those assemblies would (`Node<CsTargets>("CsTargets").Hit(2)` with an `internal Hit`); a private one only through `Call`/`Get`/`Set`, and a `CS0122` compile error says so. .NET's own non-public members stay out of reach: naming one is a `CS0122` before the game is asked.

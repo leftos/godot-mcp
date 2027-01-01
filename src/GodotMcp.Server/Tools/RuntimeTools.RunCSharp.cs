@@ -54,7 +54,7 @@ internal sealed partial class RuntimeTools
     public async Task<string> RunCSharpAsync(
         [Description("A C# method body: statements (return gives the value), or one expression whose value is returned.")] string code,
         [Description(
-            "{usings, timeoutMs, keep, maxDepth}: namespaces added to the default usings, how long the snippet is awaited, 1 to "
+            "{usings, timeoutMs, keep, maxDepth}: namespaces or type aliases added to the default usings, how long the snippet is awaited, 1 to "
                 + "120000 ms, load-adjusted (10000 by default), whether a handle to the value comes back too (false by default), and how many "
                 + "levels of nested objects are written, 1 to 32 (8 by default)."
         )]
@@ -119,7 +119,7 @@ internal sealed partial class RuntimeTools
         return errors.Count == 0 ? text.ToString() : text.Append("\nGodot reported:\n").Append(ErrorReport.Summarise(errors)).ToString();
     }
 
-    /// <summary>The namespaces options.usings adds, none when left out.</summary>
+    /// <summary>The namespaces and type aliases options.usings adds, none when left out.</summary>
     /// <exception cref="McpException">An element is null or blank.</exception>
     private static string[] CheckUsings(string[]? usings)
     {

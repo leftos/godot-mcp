@@ -165,8 +165,44 @@ public sealed class SnippetCompilerTests : IDisposable
     {
         McpException refusal = Assert.Throws<McpException>(() => Compile("1", "System.Text", "not a namespace"));
 
-        Assert.Equal("usings[1] 'not a namespace' is not a namespace name", refusal.Message);
+        Assert.Equal(RefusedUsing("not a namespace"), refusal.Message);
     }
+
+    [Theory]
+    [InlineData("A = X; using B")]
+    [InlineData("static System.Math")]
+    [InlineData("A = B; class C {}")]
+    [InlineData("A =\nSystem.Text")]
+    [InlineData("A = /* c */ System.Text")]
+    [InlineData("= System.Text")]
+    [InlineData("A =")]
+    public void AUsingThatIsNeitherANamespaceNorAnAliasIsRefused(string entry)
+    {
+        McpException refusal = Assert.Throws<McpException>(() => Compile("1", "System.Text", entry));
+
+        Assert.Equal(RefusedUsing(entry), refusal.Message);
+    }
+
+    [Fact]
+    public async Task AnAliasPicksOneOfTwoTypesThatShareAName() =>
+        Assert.Equal(
+            "System.Timers.Timer",
+            await RunAsync(CompileOk("typeof(Timer).FullName", "System.Threading", "System.Timers", "Timer = System.Timers.Timer"))
+        );
+
+    [Fact]
+    public async Task AnAliasNamesAGenericType() =>
+        Assert.Equal(0, await RunAsync(CompileOk("new Names().Count", "Names = System.Collections.Generic.List<string>")));
+
+    [Fact]
+    public async Task AnAliasNeedsNoSpaces() =>
+        Assert.Equal("a", await RunAsync(CompileOk("new T(\"a\").ToString()", "T=System.Text.StringBuilder")));
+
+    [Fact]
+    public void AnAliasOfAMissingTypeIsACompileError() => Assert.Equal("CS0234", Assert.Single(Compile("1", "A = System.Nope").Errors).Id);
+
+    private static string RefusedUsing(string entry) =>
+        $"usings[1] '{entry}' is neither a namespace name nor an alias such as \"Timer = System.Timers.Timer\"";
 
     [Fact]
     public async Task AUsingIsHonoured() => Assert.Equal("a", await RunAsync(CompileOk("new StringBuilder(\"a\").ToString()", "System.Text")));

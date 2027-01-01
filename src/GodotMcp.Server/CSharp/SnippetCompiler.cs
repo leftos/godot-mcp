@@ -14,7 +14,7 @@ namespace GodotMcp.Server.CSharp;
 
 /// <summary>
 /// A snippet to compile: a method body, the class its wrapper derives from, the folder of the runtime it will run on (whose
-/// managed dlls are its framework), the other dlls it may use and extra namespaces.
+/// managed dlls are its framework), the other dlls it may use and extra namespaces or type aliases.
 /// </summary>
 internal sealed record SnippetRequest(
     string Code,
@@ -81,8 +81,10 @@ internal static class SnippetCompiler
     internal static ImmutableArray<MetadataReference> FrameworkIn(string directory) =>
         Frameworks.GetOrAdd(Path.GetFullPath(directory), LoadFramework);
 
-    /// <summary>Compiles <paramref name="request"/>; a using that is not a dotted name is refused before compiling.</summary>
-    /// <exception cref="McpException">A using is not a namespace name, or a reference cannot be read.</exception>
+    /// <summary>
+    /// Compiles <paramref name="request"/>; a using that is neither a dotted name nor an alias is refused before compiling.
+    /// </summary>
+    /// <exception cref="McpException">A using is neither a namespace name nor an alias, or a reference cannot be read.</exception>
     /// <exception cref="IOException">The framework folder cannot be read.</exception>
     public static SnippetCompilation Compile(SnippetRequest request) => Compile(request, ignoreAccessChecks: true);
 
@@ -91,7 +93,7 @@ internal static class SnippetCompiler
     /// Roslyn lets them be turned off; the compiled assembly is marked to skip the runtime's checks on every reference that is
     /// not the framework's, and a snippet that names a framework member below public is refused before it is emitted.
     /// </summary>
-    /// <exception cref="McpException">A using is not a namespace name, or a reference cannot be read.</exception>
+    /// <exception cref="McpException">A using is neither a namespace name nor an alias, or a reference cannot be read.</exception>
     /// <exception cref="IOException">The framework folder cannot be read.</exception>
     internal static SnippetCompilation Compile(SnippetRequest request, bool ignoreAccessChecks)
     {
@@ -155,16 +157,34 @@ internal static class SnippetCompiler
                 .Order(StringComparer.Ordinal),
         ];
 
+    /// <summary>Refuses the first entry that is neither a namespace name nor an alias.</summary>
+    /// <exception cref="McpException">An entry is neither.</exception>
     private static void ValidateUsings(IReadOnlyList<string> usings)
     {
         for (int i = 0; i < usings.Count; i++)
         {
-            if (!IsNamespaceName(usings[i]))
+            if (!IsNamespaceName(usings[i]) && !IsAlias(usings[i]))
             {
-                throw new McpException($"usings[{i}] '{usings[i]}' is not a namespace name");
+                throw new McpException($"usings[{i}] '{usings[i]}' is neither a namespace name nor an alias such as \"Timer = System.Timers.Timer\"");
             }
         }
     }
+
+    // The entry must be the whole of one using directive: anything it adds beyond the alias would become part of the source.
+    private static bool IsAlias(string text)
+    {
+        CompilationUnitSyntax unit = SyntaxFactory.ParseCompilationUnit($"using {text};", options: ParseOptions);
+        return !unit.ContainsDiagnostics
+            && unit is { Externs.Count: 0, AttributeLists.Count: 0, Members.Count: 0, Usings: [UsingDirectiveSyntax directive] }
+            && unit.DescendantTrivia().All(trivia => trivia.IsKind(SyntaxKind.WhitespaceTrivia))
+            && IsPlainAlias(directive);
+    }
+
+    private static bool IsPlainAlias(UsingDirectiveSyntax directive) =>
+        directive.Alias is not null
+        && directive.StaticKeyword.IsKind(SyntaxKind.None)
+        && directive.GlobalKeyword.IsKind(SyntaxKind.None)
+        && directive.UnsafeKeyword.IsKind(SyntaxKind.None);
 
     /// <summary>Whether <paramref name="text"/> is a dotted name a using directive takes: identifiers, none of them a keyword.</summary>
     internal static bool IsNamespaceName(string text) =>

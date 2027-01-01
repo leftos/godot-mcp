@@ -7,6 +7,7 @@ What changed in each version of the godot-mcp server, newest first. The version 
 ### Added
 
 - `crop_screenshot` reads 16-bit, palette, greyscale and interlaced PNGs, so renders and downloaded references can be cropped too.
+- `run_csharp` takes a type alias in `options.usings`, such as `Timer = System.Timers.Timer`, for two types that share a name.
 
 ### Changed
 
