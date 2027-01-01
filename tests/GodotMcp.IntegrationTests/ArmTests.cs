@@ -19,13 +19,6 @@ public sealed class ArmTests : IAsyncDisposable
     private static readonly TimeSpan FileWait = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan AbsenceWait = TimeSpan.FromSeconds(4);
     private static readonly TimeSpan GameExitHangGuard = TimeSpan.FromMinutes(2);
-    private static readonly string[] GodotMcpVariables =
-    [
-        GodotCommandLine.PortVariable,
-        GodotCommandLine.TokenVariable,
-        GodotCommandLine.QuietVariable,
-        GodotCommandLine.HiddenDesktopVariable,
-    ];
     private readonly ProbeProject _probe = new();
     private readonly SessionHarness _harness = new();
     private readonly ProjectTools _project;
@@ -204,7 +197,8 @@ public sealed class ArmTests : IAsyncDisposable
 
         // The engine prints its banner in Main::setup2, after Main::setup has read override.cfg, so a game past its banner
         // has already decided it has no bridge.
-        await StartGame().WaitAsync(DormantWait, cancellation);
+        using HandStartedProcess started = StartGame();
+        await started.OrGoneAsync(started.Bannered).WaitAsync(DormantWait, cancellation);
         JsonNode armed = JsonNode.Parse(await _project.ArmProjectAsync(_probe.Directory, cancellationToken: cancellation))!;
         bool fileAppeared = await Poll.UntilAsync(() => DormantPids().Length > 0, AbsenceWait, cancellation);
         JsonNode listed = JsonNode.Parse(_project.ListSessions())!;
@@ -311,12 +305,10 @@ public sealed class ArmTests : IAsyncDisposable
     private async Task<int> StartDormantGameAsync(CancellationToken cancellationToken)
     {
         HashSet<int> before = [.. DormantPids()];
-        _ = StartGame();
+        using HandStartedProcess started = StartGame();
         int pid = 0;
-        bool appeared = await Poll.UntilAsync(
-            () => (pid = DormantPids().FirstOrDefault(found => !before.Contains(found))) != 0,
-            DormantWait,
-            cancellationToken
+        bool appeared = await started.OrGoneAsync(
+            Poll.UntilAsync(() => (pid = DormantPids().FirstOrDefault(found => !before.Contains(found))) != 0, DormantWait, cancellationToken)
         );
         Assert.True(appeared, $"no dormant file appeared under {DormantGames.FolderIn(_probe.Directory)} within {DormantWait.TotalSeconds:0} s");
         var dormant = Process.GetProcessById(pid);
@@ -326,39 +318,7 @@ public sealed class ArmTests : IAsyncDisposable
         return pid;
     }
 
-    // Godot as a user's script would start it: no GODOT_MCP_* variables, so the bridge can only find the folder's files. The
-    // task completes once the engine has printed its banner.
-    private Task StartGame()
-    {
-        ProcessStartInfo startInfo = new(Installation.FindGodot())
-        {
-            UseShellExecute = false,
-            RedirectStandardInput = true,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-        };
-        startInfo.ArgumentList.Add("--path");
-        startInfo.ArgumentList.Add(_probe.Directory);
-        foreach (string variable in GodotMcpVariables)
-        {
-            startInfo.Environment.Remove(variable);
-        }
-
-        TaskCompletionSource bannered = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        Process game = Process.Start(startInfo)!;
-        _games.Add(game);
-        game.OutputDataReceived += (_, line) =>
-        {
-            if (line.Data?.Contains("Godot Engine v", StringComparison.Ordinal) == true)
-            {
-                bannered.TrySetResult();
-            }
-        };
-        game.StandardInput.Close();
-        game.BeginOutputReadLine();
-        game.BeginErrorReadLine();
-        return bannered.Task;
-    }
+    private HandStartedProcess StartGame() => HandStartedGame.Start(_probe.Directory, _games.Add);
 
     // Dormant and idle games never exit on their own, so each is killed with its whole tree and every process in it waited for
     // until gone: the console wrapper's exit does not mean its Godot.exe child has let go of the probe folder, and Windows sets

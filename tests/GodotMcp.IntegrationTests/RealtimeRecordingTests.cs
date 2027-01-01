@@ -65,14 +65,6 @@ public sealed partial class RealtimeRecordingTests : IAsyncDisposable
         + "\tscene_tree.root.add_child(node)\n"
         + "\treturn true\n";
 
-    private static readonly string[] GodotMcpVariables =
-    [
-        GodotCommandLine.PortVariable,
-        GodotCommandLine.TokenVariable,
-        GodotCommandLine.QuietVariable,
-        GodotCommandLine.HiddenDesktopVariable,
-    ];
-
     private readonly ProbeProject _probe = new();
     private readonly SessionHarness _harness = new(launchesUnfocused: true, productionGraces: false);
     private readonly RuntimeTools _tools;
@@ -437,10 +429,12 @@ public sealed partial class RealtimeRecordingTests : IAsyncDisposable
             written && File.Exists(attachFile),
             FormattableString.Invariant($"attach_project wrote no attach file {attachFile} in {CaptureWindows.HangGuard.TotalSeconds} s")
         );
-        using Process game = StartGameByHand();
+        // A game started by hand shows its window unfocused and minimized, as the harness's override asks.
+        List<Process> games = [];
+        using HandStartedProcess started = HandStartedGame.Start(_probe.Directory, games.Add);
         try
         {
-            await attach;
+            await started.OrGoneAsync(attach);
             GodotSession session = _harness.Sessions.Resolve(null);
             int gameProcessId = session.GameProcessId ?? throw new InvalidOperationException("the hello carried no game pid.");
             nint window = (nint)(session.WindowHandle ?? throw new InvalidOperationException("the hello carried no window handle."));
@@ -467,9 +461,19 @@ public sealed partial class RealtimeRecordingTests : IAsyncDisposable
         }
         finally
         {
-            // A detached game keeps running, so it is ended here with its whole tree, each process waited for until gone,
-            // before the probe's folder goes.
+            await EndDetachedGameAsync(started, games);
+        }
+    }
+
+    // A detached game keeps running, so it is ended with its whole tree, each process waited for until gone, before the
+    // probe's folder goes. The watching stops first, so the kill is no failure and starts nothing.
+    private static async Task EndDetachedGameAsync(HandStartedProcess started, List<Process> games)
+    {
+        started.Dispose();
+        foreach (Process game in games)
+        {
             await ProcessTree.KillAndWaitAsync(game, GameExitHangGuard);
+            game.Dispose();
         }
     }
 
@@ -615,33 +619,6 @@ public sealed partial class RealtimeRecordingTests : IAsyncDisposable
     private static string[] Warnings(JsonNode marked) => marked["warning"]?.GetValue<string>().Split("; ") ?? [];
 
     private RecordingResult? ListedRecording() => Assert.Single(_harness.Sessions.List(includeStopped: true)).Recording;
-
-    /// <summary>
-    /// Godot on the probe as a user's script would start it, with no GODOT_MCP_* variables, so its bridge finds only the
-    /// attach file; its window shows unfocused and minimized, as the harness's override asks.
-    /// </summary>
-    private Process StartGameByHand()
-    {
-        ProcessStartInfo startInfo = new(Installation.FindGodot())
-        {
-            UseShellExecute = false,
-            RedirectStandardInput = true,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-        };
-        startInfo.ArgumentList.Add("--path");
-        startInfo.ArgumentList.Add(_probe.Directory);
-        foreach (string variable in GodotMcpVariables)
-        {
-            startInfo.Environment.Remove(variable);
-        }
-
-        Process game = Process.Start(startInfo) ?? throw new InvalidOperationException("Godot did not start.");
-        game.StandardInput.Close();
-        game.BeginOutputReadLine();
-        game.BeginErrorReadLine();
-        return game;
-    }
 
     /// <summary>
     /// The capture helper's log for the clip at <paramref name="clipPath"/>, which the recording keeps beside it as

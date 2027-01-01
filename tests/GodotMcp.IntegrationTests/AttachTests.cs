@@ -16,13 +16,6 @@ public sealed class AttachTests : IAsyncDisposable
     private const int AttachWaitSeconds = 30;
     private static readonly TimeSpan PingTimeout = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan GameExitHangGuard = TimeSpan.FromMinutes(2);
-    private static readonly string[] GodotMcpVariables =
-    [
-        GodotCommandLine.PortVariable,
-        GodotCommandLine.TokenVariable,
-        GodotCommandLine.QuietVariable,
-        GodotCommandLine.HiddenDesktopVariable,
-    ];
     private readonly ProbeProject _probe = new();
     private readonly SessionHarness _harness = new();
     private readonly ProjectTools _project;
@@ -51,8 +44,8 @@ public sealed class AttachTests : IAsyncDisposable
 
         Task<string> attach = _project.AttachProjectAsync(_probe.Directory, AttachWaitSeconds, cancellationToken: cancellation);
         Assert.True(await Poll.UntilAsync(() => File.Exists(AttachFilePath), TimeSpan.FromSeconds(10), cancellation));
-        StartGame();
-        JsonNode attached = JsonNode.Parse(await attach)!;
+        using HandStartedProcess started = StartGame();
+        JsonNode attached = JsonNode.Parse(await started.OrGoneAsync(attach))!;
         bool attachFileLeft = File.Exists(AttachFilePath);
         bool overrideWhileAttached = File.Exists(_probe.OverrideFile);
         JsonNode? pong = await _harness.Sessions.Resolve(null).SendAsync("ping", null, PingTimeout, cancellation);
@@ -98,8 +91,8 @@ public sealed class AttachTests : IAsyncDisposable
 
         Task<string> attach = _project.AttachProjectAsync(_probe.Directory, AttachWaitSeconds, cancellationToken: cancellation);
         Assert.True(await Poll.UntilAsync(() => File.Exists(AttachFilePath), TimeSpan.FromSeconds(10), cancellation));
-        StartGame();
-        await attach;
+        using HandStartedProcess started = StartGame();
+        await started.OrGoneAsync(attach);
         var game = Process.GetProcessById((await RunAsync("return OS.get_process_id()")).GetValue<int>());
         // Reading Handle opens the process handle and keeps it on the object, so the pid cannot be reused before the kill.
         _ = game.Handle;
@@ -127,8 +120,8 @@ public sealed class AttachTests : IAsyncDisposable
             cancellationToken: cancellation
         );
         Assert.True(await Poll.UntilAsync(() => File.Exists(AttachFilePath), TimeSpan.FromSeconds(10), cancellation));
-        StartGame();
-        JsonNode attached = JsonNode.Parse(await attach)!;
+        using HandStartedProcess started = StartGame();
+        JsonNode attached = JsonNode.Parse(await started.OrGoneAsync(attach))!;
         JsonNode state = await RunAsync(
             "return {\"pid\": OS.get_process_id(), \"x\": DisplayServer.window_get_position().x, "
                 + "\"focused\": DisplayServer.window_is_focused(), \"maxFps\": Engine.max_fps}"
@@ -165,8 +158,8 @@ public sealed class AttachTests : IAsyncDisposable
 
         Task<string> attach = _project.AttachProjectAsync(_probe.Directory, AttachWaitSeconds, cancellationToken: cancellation);
         Assert.True(await Poll.UntilAsync(() => File.Exists(AttachFilePath), TimeSpan.FromSeconds(10), cancellation));
-        StartGame();
-        await attach;
+        using HandStartedProcess started = StartGame();
+        await started.OrGoneAsync(attach);
         JsonNode result = await RunForResultAsync("push_error(\"attached probe error\")\n\treturn OS.get_process_id()");
         var erring = Process.GetProcessById(result["value"]!.GetValue<int>());
         // Reading Handle opens the process handle and keeps it on the object, so the pid cannot be reused before the kill.
@@ -185,8 +178,8 @@ public sealed class AttachTests : IAsyncDisposable
 
         Task<string> attach = _project.AttachProjectAsync(_probe.Directory, AttachWaitSeconds, cancellationToken: cancellation);
         Assert.True(await Poll.UntilAsync(() => File.Exists(AttachFilePath), TimeSpan.FromSeconds(10), cancellation));
-        StartGame();
-        await attach;
+        using HandStartedProcess started = StartGame();
+        await started.OrGoneAsync(attach);
         var game = Process.GetProcessById((await RunAsync("return OS.get_process_id()")).GetValue<int>());
         // Reading Handle opens the process handle and keeps it on the object, so the pid cannot be reused before the kill.
         _ = game.Handle;
@@ -206,29 +199,7 @@ public sealed class AttachTests : IAsyncDisposable
         Assert.Contains($"snapshot {before} is not held", refused.Message, StringComparison.Ordinal);
     }
 
-    // Godot as a user's script would start it: no GODOT_MCP_* variables, so the bridge can only find the attach file.
-    private void StartGame()
-    {
-        ProcessStartInfo startInfo = new(Installation.FindGodot())
-        {
-            UseShellExecute = false,
-            RedirectStandardInput = true,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-        };
-        startInfo.ArgumentList.Add("--path");
-        startInfo.ArgumentList.Add(_probe.Directory);
-        foreach (string variable in GodotMcpVariables)
-        {
-            startInfo.Environment.Remove(variable);
-        }
-
-        Process game = Process.Start(startInfo)!;
-        _games.Add(game);
-        game.StandardInput.Close();
-        game.BeginOutputReadLine();
-        game.BeginErrorReadLine();
-    }
+    private HandStartedProcess StartGame() => HandStartedGame.Start(_probe.Directory, _games.Add);
 
     // The harness kills and waits for the games its registry still knows, but detaching drops the session from it and these
     // games keep running after the detach, never exiting on their own, so each is killed with its tree at once and waited
