@@ -29,6 +29,8 @@ prek run --all-files                      # the lint hooks (CSharpier, line leng
 
 A `run.ps1` command writes its `.tmp/<command>.log` itself, so a shell redirect never targets that same file: the gate then cannot replace its earlier log ("cannot remove the earlier …\.tmp\format-check.log … os error 32"). Redirect to another name, or not at all.
 
+Never run `itest-capture`, `itest-csharp` or `itest -InGate` yourself: they are the inner commands a gate runs and have no gate of their own, and `itest-capture` opens its Godot windows on the owner's screen. The capture group alone is `run.ps1 itest -Groups capture`.
+
 The gate's kill line (exit 124) says why: `STALLED` (no output and no CPU for 120 s) has hung, so read the log; `TIMED OUT` kept working past the load-adjusted ceiling, so read the log before touching the ceiling; `BACKSTOP` with a low "machine free" figure means the machine was busy, so re-run it once alone. Never re-run a command to read its output differently: read the log. The gate is developed in its own repo (`X:\dev\gate`); a finding about it goes to the orchestrator.
 
 ## Non-negotiables
