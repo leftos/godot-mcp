@@ -457,6 +457,8 @@ The unit tests cover the load with `FakeTimeProvider` and `FakeLoadSource`.
 
   Its override adds `[display]` `window/size/no_focus=true` with an off-screen initial position, so the window is created unfocused (`OverrideFile.AppendSetting` follows each such line, and the pad flag's, with a line of the same value per `.<feature>` variant the project's own `project.godot` defines for that key in that section, because Godot prefers a project's `X.windows` over a plain `X` and a same-tagged `override.cfg` line replaces it).
 
+  The file of a run, preview or scratch session, and of a quiet attach or arm, also sets `[display]` `window/size/mode` (windowed, or minimized for an unfocused launch that is not quiet) and `[application]` `config/project_settings_override` empty, each with its feature-tagged variants. A not-quiet attach's or arm's file sets the mode only when unfocused, and never the empty settings override (`OverrideRequest.KeepsPlayerStart`); a held file is not rewritten.
+
   On Windows a quiet run's Godot is started by `DesktopProcess` on the server's hidden desktop (`HiddenDesktop`), created suspended, watched through `Process.GetProcessById`, then resumed, with its output read from its own pipes (`IRunProcess` in `GodotRun.cs`; `StartInfoProcess` is the `Process.Start` path every other run takes).
 
   Every run joins the server's `OwnWork` job, the hidden-desktop one while still suspended. Its wait for the handshake is registered just before Godot starts (`HandshakeWait`), since the bridge may dial at once and the listener refuses a hello whose token no session awaits: 15 s of load-adjusted time from that start (`GodotSession.HandshakeTimeout`), never counting the prep, after which Godot is stopped and the launch fails with its stderr.

@@ -65,7 +65,8 @@ internal sealed record RunOptions(
         "Project settings for this run, as {\"section/key\": value}: a string, a number or a boolean, or {\"raw\": \"<Godot value "
             + "text>\"} such as {\"raw\": \"Vector2i(1280, 720)\"}. They are written into the bridge's override.cfg after project.godot "
             + "and removed with it; sessions on one folder must give the same ones. godot-mcp.json's projectSettings are laid under "
-            + "these, per key."
+            + "these, per key. A run's game opens windowed and does not read the settings file the project's "
+            + "application/config/project_settings_override names, unless that setting is given here."
     )]
         Dictionary<string, JsonElement>? ProjectSettings = null,
     [property: Description(

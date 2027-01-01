@@ -13,7 +13,12 @@ namespace GodotMcp.Server.Session;
 /// and off-screen: Godot creates the main window focused before any script runs (4.7.2
 /// <c>platform/windows/display_server_windows.cpp</c> L1970-1973), while <see cref="NoFocusSetting"/> becomes the
 /// NO_FOCUS flag at creation (<c>main.cpp</c> L2723-2724) and shows it without taking focus (L1964-1966), and an absolute
-/// initial position (<c>main.cpp</c> L2730-2735; <c>project_settings.cpp</c> L1725, Absolute is 0) places it. An unfocused
+/// initial position (<c>main.cpp</c> L2730-2735; <c>project_settings.cpp</c> L1725, Absolute is 0) places it. The file of a
+/// game the server starts, or of a quiet attach or arm, also overwrites two of the player's settings: <see cref="WindowModeSetting"/>,
+/// windowed unless the session is unfocused, so a project that opens in full screen opens in a window, and
+/// <see cref="SettingsOverrideSetting"/> empty, since Godot reads the file that setting names after override.cfg and skips an
+/// empty name (<c>project_settings.cpp</c> L872-881). A file for a game the user starts without quiet holds neither, and it
+/// opens as the user left it. An unfocused
 /// session's file, one that is not quiet, has the <c>[display]</c> section with <see cref="NoFocusSetting"/> and
 /// <see cref="WindowModeSetting"/> minimized (<c>main.cpp</c> L2729), so its window is shown minimized and covers none of
 /// the user's windows, as a window shown normally does until Godot's first message pump. Godot's show_window takes its
@@ -43,6 +48,9 @@ internal static class OverrideFile
 
     public const string AutoloadName = "GodotMcpBridge";
 
+    /// <summary>The section <see cref="SettingsOverrideSetting"/> belongs to, as project.godot names it.</summary>
+    private const string ApplicationSection = "application";
+
     /// <summary>The section <see cref="IgnoreJoypadOnUnfocusedSetting"/> belongs to, as project.godot names it.</summary>
     private const string InputDevicesSection = "input_devices";
 
@@ -58,13 +66,21 @@ internal static class OverrideFile
     public const string InitialPositionTypeSetting = "window/size/initial_position_type";
     public const string InitialPositionSetting = "window/size/initial_position";
 
-    /// <summary>The project setting an unfocused session's file sets to <see cref="MinimizedWindowMode"/>.</summary>
+    /// <summary>
+    /// The window mode the file sets: <see cref="MinimizedWindowMode"/> for an unfocused session, else <see cref="WindowedMode"/>.
+    /// </summary>
     public const string WindowModeSetting = "window/size/mode";
+
+    /// <summary>The setting under <c>[application]</c> that names the player's own settings file.</summary>
+    private const string SettingsOverrideSetting = "config/project_settings_override";
 
     /// <summary>Where a quiet session's window is created: far off every screen.</summary>
     public const string OffScreenPosition = "Vector2i(-9999, -9999)";
 
     private const int AbsolutePositionType = 0;
+
+    /// <summary>DisplayServer.WINDOW_MODE_WINDOWED, which <see cref="WindowModeSetting"/> takes as an int.</summary>
+    private const int WindowedMode = 0;
 
     /// <summary>DisplayServer.WINDOW_MODE_MINIMIZED, which <see cref="WindowModeSetting"/> takes as an int.</summary>
     private const int MinimizedWindowMode = 1;
@@ -78,15 +94,11 @@ internal static class OverrideFile
     /// pad and quiet settings as this write, and is then rewritten in this write's form.
     /// </summary>
     /// <param name="projectDir">The project folder.</param>
-    /// <param name="bridgeScriptPath">The bridge script the autoload names.</param>
-    /// <param name="shutOutRealGamepads">Whether the bridge shuts the machine's real pads out; the setting is written to match.</param>
-    /// <param name="quiet">Whether the window is created unfocused and off-screen.</param>
-    /// <param name="unfocused">Whether a window that is not quiet is still created unfocused, in place, and shown minimized.</param>
-    /// <param name="projectSettings">The run's project settings block, written after the bridge's own lines; empty for none.</param>
+    /// <param name="request">What the file is to set.</param>
     /// <exception cref="SessionException">
     /// The project has its own override.cfg, or another live server's marked file injects another bridge or holds other settings.
     /// </exception>
-    public static void Write(string projectDir, string bridgeScriptPath, bool shutOutRealGamepads, bool quiet, bool unfocused, string projectSettings)
+    public static void Write(string projectDir, OverrideRequest request)
     {
         string path = PathIn(projectDir);
         bool exists = File.Exists(path);
@@ -98,17 +110,8 @@ internal static class OverrideFile
             );
         }
 
-        string script = Path.GetFullPath(bridgeScriptPath).Replace('\\', '/');
-        string body = BodyFor(
-            script,
-            shutOutRealGamepads,
-            quiet,
-            unfocused,
-            projectSettings,
-            ProjectWindowSize.ReadSection(projectDir, DisplaySection),
-            ProjectWindowSize.ReadSection(projectDir, InputDevicesSection)
-        );
-        OverrideValues values = new(script, quiet, shutOutRealGamepads, Unfocused: quiet || unfocused, projectSettings);
+        OverrideValues values = ValuesFor(request);
+        string body = BodyFor(projectDir, values.Bridge, request);
         List<OverrideOwner> owners = exists ? SharersOf(projectDir, Read(path), values) : [];
         owners.Add(OverrideOwner.Current);
         File.WriteAllText(path, Header(owners) + body, Utf8NoBom);
@@ -126,17 +129,10 @@ internal static class OverrideFile
 
     /// <summary>
     /// Whether a marked file's <paramref name="text"/> lists this server among its owners and sets what <see cref="Write"/> with
-    /// these arguments would: the same bridge, quiet, pad, unfocused and project-setting values, so writing it again would change
-    /// nothing a game reads. False for a text that is not marked.
+    /// <paramref name="request"/> would: the same bridge, quiet, pad, unfocused, player-start and project-setting values, so writing
+    /// it again would change nothing a game reads. False for a text that is not marked.
     /// </summary>
-    public static bool SetsForThisServer(
-        string text,
-        string bridgeScriptPath,
-        bool shutOutRealGamepads,
-        bool quiet,
-        bool unfocused,
-        string projectSettings
-    )
+    public static bool SetsForThisServer(string text, OverrideRequest request)
     {
         if (!IsMarked(text))
         {
@@ -144,9 +140,7 @@ internal static class OverrideFile
         }
 
         ParsedFile parsed = Parse(text);
-        string script = Path.GetFullPath(bridgeScriptPath).Replace('\\', '/');
-        OverrideValues wanted = new(script, quiet, shutOutRealGamepads, Unfocused: quiet || unfocused, projectSettings);
-        return parsed.Owners.Contains(OverrideOwner.Current) && ValuesIn(parsed.Body) == wanted;
+        return parsed.Owners.Contains(OverrideOwner.Current) && ValuesIn(parsed.Body) == ValuesFor(request);
     }
 
     /// <summary>
@@ -236,45 +230,80 @@ internal static class OverrideFile
         return firstLine is not null && firstLine.TrimEnd() == Marker;
     }
 
+    /// <summary>What a file written for <paramref name="request"/> sets, as <see cref="ValuesIn"/> reads it back.</summary>
+    private static OverrideValues ValuesFor(OverrideRequest request) =>
+        new(
+            Path.GetFullPath(request.BridgeScriptPath).Replace('\\', '/'),
+            request.Quiet,
+            request.ShutOutRealGamepads,
+            Unfocused: request.Quiet || request.Unfocused,
+            request.KeepsPlayerStart,
+            request.ProjectSettings
+        );
+
     /// <summary>
     /// The bridge's lines for these settings, each followed by the project's own feature-tagged variants of it, and then the
     /// run's project settings block.
     /// </summary>
+    /// <param name="projectDir">The project folder, whose project.godot names the variants to write.</param>
     /// <param name="script">The bridge script the autoload names.</param>
-    /// <param name="shutOutRealGamepads">Whether the pad flag is set.</param>
-    /// <param name="quiet">Whether the window is parked off-screen and unfocused.</param>
-    /// <param name="unfocused">Whether a window that is not quiet is minimized in place and unfocused.</param>
-    /// <param name="projectSettings">The run's project settings block; empty for none.</param>
-    /// <param name="display">The project's own <c>[display]</c> settings, which name the variants to write for the window settings.</param>
-    /// <param name="inputDevices">The project's own <c>[input_devices]</c> settings, which name the pad flag's variants.</param>
-    private static string BodyFor(
-        string script,
-        bool shutOutRealGamepads,
-        bool quiet,
-        bool unfocused,
-        string projectSettings,
-        IReadOnlyDictionary<string, string> display,
-        IReadOnlyDictionary<string, string> inputDevices
-    )
+    /// <param name="request">What the file is to set.</param>
+    private static string BodyFor(string projectDir, string script, OverrideRequest request)
     {
-        StringBuilder body = new($"[autoload]\n\n{AutoloadName}=\"*{script}\"\n\n[input_devices]\n\n");
-        AppendSetting(body, IgnoreJoypadOnUnfocusedSetting, Flag(shutOutRealGamepads), inputDevices);
-        if (quiet)
+        StringBuilder body = new($"[autoload]\n\n{AutoloadName}=\"*{script}\"\n\n");
+        if (!request.KeepsPlayerStart)
         {
-            body.Append("\n[display]\n\n");
+            body.Append("[application]\n\n");
+            AppendSetting(body, SettingsOverrideSetting, "\"\"", ProjectWindowSize.ReadSection(projectDir, ApplicationSection));
+            body.Append('\n');
+        }
+
+        body.Append("[input_devices]\n\n");
+        AppendSetting(
+            body,
+            IgnoreJoypadOnUnfocusedSetting,
+            Flag(request.ShutOutRealGamepads),
+            ProjectWindowSize.ReadSection(projectDir, InputDevicesSection)
+        );
+        AppendDisplay(body, request, ProjectWindowSize.ReadSection(projectDir, DisplaySection));
+        return body.Append(request.ProjectSettings.Length == 0 ? "" : "\n" + request.ProjectSettings).ToString();
+    }
+
+    /// <summary>The <c>[display]</c> section, when the request sets a window mode at all.</summary>
+    /// <param name="body">The file being built.</param>
+    /// <param name="request">What the file is to set.</param>
+    /// <param name="display">The project's own <c>[display]</c> settings, which name the variants to write for the window settings.</param>
+    private static void AppendDisplay(StringBuilder body, OverrideRequest request, IReadOnlyDictionary<string, string> display)
+    {
+        if (WindowModeFor(request) is not { } mode)
+        {
+            return;
+        }
+
+        body.Append("\n[display]\n\n");
+        if (request.Quiet || request.Unfocused)
+        {
             AppendSetting(body, NoFocusSetting, "true", display);
+        }
+
+        if (request.Quiet)
+        {
             AppendSetting(body, InitialPositionTypeSetting, Number(AbsolutePositionType), display);
             AppendSetting(body, InitialPositionSetting, OffScreenPosition, display);
         }
-        else if (unfocused)
-        {
-            body.Append("\n[display]\n\n");
-            AppendSetting(body, NoFocusSetting, "true", display);
-            AppendSetting(body, WindowModeSetting, Number(MinimizedWindowMode), display);
-        }
 
-        return body.Append(projectSettings.Length == 0 ? "" : "\n" + projectSettings).ToString();
+        AppendSetting(body, WindowModeSetting, Number(mode), display);
     }
+
+    /// <summary>The window mode to write; null for a game the user starts as they left it.</summary>
+    private static int? WindowModeFor(OverrideRequest request) =>
+        request switch
+        {
+            { Quiet: true } => WindowedMode,
+            { Unfocused: true } => MinimizedWindowMode,
+            { KeepsPlayerStart: true } => null,
+            _ => WindowedMode,
+        };
 
     /// <summary>
     /// One setting's line, then a line per <c>key.&lt;feature&gt;</c> variant of that key the project's own project.godot sets in
@@ -302,7 +331,7 @@ internal static class OverrideFile
     {
         List<OverrideOwner> others = LiveOthers(existing.Owners);
         OverrideValues theirs = ValuesIn(existing.Body);
-        if (others.Count > 0 && theirs != ours)
+        if (others.Count > 0 && theirs with { KeepsPlayerStart = ours.KeepsPlayerStart } != ours)
         {
             throw new SessionException(DescribeConflict(projectDir, theirs, ours, others[0]));
         }
@@ -312,7 +341,8 @@ internal static class OverrideFile
 
     /// <summary>
     /// What a body sets: the bridge its autoload line names (<c>an unreadable path</c> without one), whether it parks the window
-    /// as a quiet one, whether it shuts the real pads out, whether it creates the window unfocused, and the project settings
+    /// as a quiet one, whether it shuts the real pads out, whether it creates the window unfocused, whether it leaves the
+    /// player's own settings file in force, and the project settings
     /// block that follows the bridge's lines (empty when there is none). The bridge's values are read from its own lines only, so
     /// a project setting can never read as a bridge one.
     /// </summary>
@@ -325,6 +355,7 @@ internal static class OverrideFile
             bridge.Contains($"{InitialPositionSetting}=", StringComparison.Ordinal),
             bridge.Contains($"{IgnoreJoypadOnUnfocusedSetting}=true", StringComparison.Ordinal),
             bridge.Contains($"{NoFocusSetting}=true", StringComparison.Ordinal),
+            !bridge.Contains($"{SettingsOverrideSetting}=", StringComparison.Ordinal),
             settings < 0 ? "" : body[settings..]
         );
     }
@@ -425,11 +456,36 @@ internal static class OverrideFile
     private sealed record ParsedFile(IReadOnlyList<OverrideOwner> Owners, string Body);
 
     /// <summary>
-    /// What a marked file sets: the bridge script path as written, the quiet and pad settings, the unfocused window, and the
-    /// run's project settings block as written.
+    /// What a marked file sets: the bridge script path as written, the quiet and pad settings, the unfocused window, whether the
+    /// player's own start is left alone, and the run's project settings block as written.
     /// </summary>
-    private sealed record OverrideValues(string Bridge, bool Quiet, bool ShutOutRealGamepads, bool Unfocused, string ProjectSettings);
+    private sealed record OverrideValues(
+        string Bridge,
+        bool Quiet,
+        bool ShutOutRealGamepads,
+        bool Unfocused,
+        bool KeepsPlayerStart,
+        string ProjectSettings
+    );
 }
+
+/// <summary>What a session's override.cfg is to set.</summary>
+/// <param name="BridgeScriptPath">The bridge script the autoload names.</param>
+/// <param name="ShutOutRealGamepads">Whether the bridge shuts the machine's real pads out; the setting is written to match.</param>
+/// <param name="Quiet">Whether the window is created unfocused and off-screen.</param>
+/// <param name="Unfocused">Whether a window that is not quiet is still created unfocused, in place, and shown minimized.</param>
+/// <param name="KeepsPlayerStart">
+/// Whether the user starts the game and it is not quiet, so the player's own window mode and settings file stay in force.
+/// </param>
+/// <param name="ProjectSettings">The run's project settings block, written after the bridge's own lines; empty for none.</param>
+internal sealed record OverrideRequest(
+    string BridgeScriptPath,
+    bool ShutOutRealGamepads,
+    bool Quiet,
+    bool Unfocused,
+    bool KeepsPlayerStart,
+    string ProjectSettings
+);
 
 /// <summary>What a stale-file removal (<see cref="OverrideFile.RemoveIfStale"/>, <see cref="ArmFile.RemoveIfStale"/>) did.</summary>
 internal enum LeftoverState

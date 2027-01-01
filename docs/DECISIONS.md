@@ -67,6 +67,10 @@ The user's two Godot projects (opening-hand and delve-the-dungeon, both C#, Godo
 
       The window is created unfocused and off-screen by the quiet run's `override.cfg` (`[display]` `window/size/no_focus` and an off-screen initial position), because Godot creates the main window focused before any script runs (`platform/windows/display_server_windows.cpp` L1970-1973), and un-focusing it later does not release the focus it holds.
 
+      **A game the server starts opens windowed** (GMCP-703; an orchestrator decision, not an owner ruling). The `override.cfg` of a run, preview or scratch session, and of a quiet attach or arm, sets `window/size/mode` to windowed (minimized for an unfocused launch that is not quiet) and `application/config/project_settings_override` to empty, so a player's saved full screen cannot put a driven game over the user's screen.
+
+      Godot 4.7.2 reads the file that setting names after `override.cfg` and skips an empty name (`core/config/project_settings.cpp`, `ProjectSettings::setup`). A game the user starts for a not-quiet attach or arm keeps both as they left them, and a run's `projectSettings` can name the file again (decision 46).
+
       It stays click-through. Audio is off through `--audio-driver Dummy`, placed before the user's engine arguments, never by touching the game's buses, so the game's own mute stays testable and no muted state leaks into its saved settings.
 
       `options.audible` (GMCP-405) is the way to hear an off-screen run: it drops the Dummy argument and the project's own audio driver plays (Godot reads `audio/driver/driver` when no `--audio-driver` is given), while the window stays hidden. It beats `quiet: false` for a listening check because the window never takes focus, and `mute: false` on a quiet run stays refused, since the Dummy driver cannot be unmuted.
@@ -878,7 +882,7 @@ The user's two Godot projects (opening-hand and delve-the-dungeon, both C#, Godo
     Godot has no command-line project-setting flag, loads `override.cfg` after `project.godot` where a set overwrites (4.7.2 `core/config/project_settings.cpp` L773-781, L985-989), and stops reading the file at a parse error (L978), so the settings follow the bridge's lines and a bad raw value loses only the settings after it.
     - **Agreed like `quiet`.** Sessions on one folder must give the same settings, across servers too; `arm_project` and `attach_project` take none, so they are refused beside a run that has them and such a run is refused on an armed folder. A scratch session is exempt (decision 10).
     - **Names the bridge's own lines set are refused** (`autoload/*` and the window and joypad settings, with their feature-tagged variants), as are names Godot would rename or the file cannot hold.
-    - **Rejected: a second per-run cfg through `application/config/project_settings_override`.** It is a second file to track, and it needs a line in `override.cfg` anyway.
+    - **Rejected: a second per-run cfg through `application/config/project_settings_override`.** It is a second file to track, and it needs a line in `override.cfg` anyway. The bridge's lines set that name empty (decision 10), and a value the caller gives for it follows and replaces it.
     - **Rejected: an exclusive folder** (one session per folder when settings are given). It breaks a server-plus-clients flow.
     - **Caveat:** `application/config/disable_project_settings_override` in `project.godot` makes Godot read no `override.cfg`, so neither the bridge nor these settings apply.
 

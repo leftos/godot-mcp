@@ -32,7 +32,8 @@ internal sealed class ProjectTools(SessionRegistry sessions)
     /// <summary>What attach_project's and arm_project's quiet option does, without its default.</summary>
     internal const string AttachQuietEffect =
         "Park the game's window off-screen and unfocused and cap it at 60 fps, as run_project's quiet does, and mute it as "
-        + "mute does. Only a launcher can hide a window fully, so it still shows for a moment as the game starts.";
+        + "mute does. The window opens windowed and the project's application/config/project_settings_override file is not "
+        + "read, as on a run. Only a launcher can hide a window fully, so it still shows for a moment as the game starts.";
 
     /// <summary>arm_project's quiet option.</summary>
     internal const string AttachQuietDescription = AttachQuietEffect + " Default false.";

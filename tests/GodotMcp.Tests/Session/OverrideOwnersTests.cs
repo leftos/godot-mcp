@@ -38,7 +38,7 @@ public sealed class OverrideOwnersTests : IDisposable
     {
         string project = Project("alpha");
 
-        OverrideFile.Write(project, _temp.Combine("bridge.gd"), false, false, unfocused: false, projectSettings: "");
+        OverrideFile.Write(project, OverrideFileTests.Run(_temp.Combine("bridge.gd")));
 
         string[] lines = File.ReadAllLines(OverrideFile.PathIn(project));
         Assert.Equal(OverrideFile.Marker, lines[0]);
@@ -53,7 +53,7 @@ public sealed class OverrideOwnersTests : IDisposable
         OverrideOwner foreign = StartForeignOwner();
         WriteMarked(project, $"{OverrideFile.OwnersPrefix}{foreign},{Dead}\n{BodyFor(shutOutRealGamepads: false, quiet: false)}");
 
-        OverrideFile.Write(project, _temp.Combine("bridge.gd"), false, false, unfocused: false, projectSettings: "");
+        OverrideFile.Write(project, OverrideFileTests.Run(_temp.Combine("bridge.gd")));
 
         Assert.Equal([foreign, OverrideOwner.Current], OverrideFile.LiveOwners(project));
         Assert.Equal($"{OverrideFile.OwnersPrefix}{foreign},{OverrideOwner.Current}", File.ReadAllLines(OverrideFile.PathIn(project))[1]);
@@ -67,7 +67,7 @@ public sealed class OverrideOwnersTests : IDisposable
         string body = BodyFor(shutOutRealGamepads: true, quiet: true);
         WriteMarked(project, $"{OverrideFile.OwnersPrefix}{foreign}\n{body}");
 
-        OverrideFile.Write(project, _temp.Combine("bridge.gd"), shutOutRealGamepads: true, quiet: true, unfocused: false, projectSettings: "");
+        OverrideFile.Write(project, OverrideFileTests.Run(_temp.Combine("bridge.gd")) with { ShutOutRealGamepads = true, Quiet = true });
 
         Assert.Equal([foreign, OverrideOwner.Current], OverrideFile.LiveOwners(project));
         Assert.Equal(
@@ -84,7 +84,7 @@ public sealed class OverrideOwnersTests : IDisposable
         OverrideOwner foreign = StartForeignOwner();
         WriteMarked(project, $"{OverrideFile.OwnersPrefix}{foreign}\n[autoload]\n\nGodotMcpBridge=\"*{OurBridge()}\"\n");
 
-        OverrideFile.Write(project, _temp.Combine("bridge.gd"), shutOutRealGamepads: false, quiet: false, unfocused: false, projectSettings: "");
+        OverrideFile.Write(project, OverrideFileTests.Run(_temp.Combine("bridge.gd")));
 
         Assert.Equal([foreign, OverrideOwner.Current], OverrideFile.LiveOwners(project));
         string body = BodyFor(shutOutRealGamepads: false, quiet: false);
@@ -92,6 +92,23 @@ public sealed class OverrideOwnersTests : IDisposable
             $"{OverrideFile.Marker}\n{OverrideFile.OwnersPrefix}{foreign},{OverrideOwner.Current}\n{body}",
             File.ReadAllText(OverrideFile.PathIn(project))
         );
+    }
+
+    [Fact]
+    public void AnOverrideAnotherLiveServerWroteWithoutTheWindowedStartIsSharedNotRefused()
+    {
+        string project = Project("alpha");
+        OverrideOwner foreign = StartForeignOwner();
+        WriteMarked(
+            project,
+            $"{OverrideFile.OwnersPrefix}{foreign}\n[autoload]\n\nGodotMcpBridge=\"*{OurBridge()}\"\n\n"
+                + $"[input_devices]\n\n{OverrideFile.IgnoreJoypadOnUnfocusedSetting}=false\n"
+        );
+
+        OverrideFile.Write(project, OverrideFileTests.Run(_temp.Combine("bridge.gd")));
+
+        Assert.Equal([foreign, OverrideOwner.Current], OverrideFile.LiveOwners(project));
+        Assert.Contains("config/project_settings_override=\"\"", File.ReadAllLines(OverrideFile.PathIn(project)));
     }
 
     [Fact]
@@ -103,7 +120,7 @@ public sealed class OverrideOwnersTests : IDisposable
         string before = File.ReadAllText(OverrideFile.PathIn(project));
 
         SessionException refused = Assert.Throws<SessionException>(() =>
-            OverrideFile.Write(project, _temp.Combine("bridge.gd"), shutOutRealGamepads: false, quiet: true, unfocused: false, projectSettings: "")
+            OverrideFile.Write(project, OverrideFileTests.Run(_temp.Combine("bridge.gd")) with { Quiet = true })
         );
 
         Assert.Equal(
@@ -124,7 +141,7 @@ public sealed class OverrideOwnersTests : IDisposable
         string before = File.ReadAllText(OverrideFile.PathIn(project));
 
         SessionException refused = Assert.Throws<SessionException>(() =>
-            OverrideFile.Write(project, _temp.Combine("bridge.gd"), false, false, unfocused: false, projectSettings: "")
+            OverrideFile.Write(project, OverrideFileTests.Run(_temp.Combine("bridge.gd")))
         );
 
         Assert.Equal(
@@ -386,13 +403,12 @@ public sealed class OverrideOwnersTests : IDisposable
     private string BodyFor(bool shutOutRealGamepads, bool quiet)
     {
         string body =
-            $"[autoload]\n\nGodotMcpBridge=\"*{OurBridge()}\"\n\n[input_devices]\n\n"
-            + $"{OverrideFile.IgnoreJoypadOnUnfocusedSetting}={(shutOutRealGamepads ? "true" : "false")}\n";
-        return quiet
-            ? body
-                + $"\n[display]\n\n{OverrideFile.NoFocusSetting}=true\n{OverrideFile.InitialPositionTypeSetting}=0\n"
-                + $"{OverrideFile.InitialPositionSetting}={OverrideFile.OffScreenPosition}\n"
-            : body;
+            $"[autoload]\n\nGodotMcpBridge=\"*{OurBridge()}\"\n\n[application]\n\nconfig/project_settings_override=\"\"\n\n[input_devices]\n\n"
+            + $"{OverrideFile.IgnoreJoypadOnUnfocusedSetting}={(shutOutRealGamepads ? "true" : "false")}\n\n[display]\n\n";
+        string quietWindow =
+            $"{OverrideFile.NoFocusSetting}=true\n{OverrideFile.InitialPositionTypeSetting}=0\n"
+            + $"{OverrideFile.InitialPositionSetting}={OverrideFile.OffScreenPosition}\n";
+        return body + (quiet ? quietWindow : "") + $"{OverrideFile.WindowModeSetting}=0\n";
     }
 
     private static void WriteMarked(string project, string afterMarker) =>

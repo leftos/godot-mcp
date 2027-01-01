@@ -25,7 +25,7 @@ public sealed class OverrideFileTests : IDisposable
     {
         string bridge = _project.Combine("tools", "bridge.gd");
 
-        OverrideFile.Write(_project.Path, bridge, false, false, unfocused: false, projectSettings: "");
+        OverrideFile.Write(_project.Path, Run(bridge));
 
         string[] lines = File.ReadAllLines(OverrideFile.PathIn(_project.Path));
         Assert.Equal(OverrideFile.Marker, lines[0]);
@@ -42,21 +42,30 @@ public sealed class OverrideFileTests : IDisposable
     [Fact]
     public void WriteCreatesTheWindowUnfocusedAndOffScreenWhenQuiet()
     {
-        OverrideFile.Write(_project.Path, _project.Combine("bridge.gd"), false, quiet: true, unfocused: false, projectSettings: "");
+        OverrideFile.Write(_project.Path, Run(_project.Combine("bridge.gd")) with { Quiet = true });
 
         string[] lines = File.ReadAllLines(OverrideFile.PathIn(_project.Path));
         int section = Array.IndexOf(lines, "[display]");
         Assert.True(section > 0, string.Join('\n', lines));
         Assert.Equal(
-            ["", "window/size/no_focus=true", "window/size/initial_position_type=0", "window/size/initial_position=Vector2i(-9999, -9999)"],
+            [
+                "",
+                "window/size/no_focus=true",
+                "window/size/initial_position_type=0",
+                "window/size/initial_position=Vector2i(-9999, -9999)",
+                "window/size/mode=0",
+            ],
             lines[(section + 1)..]
         );
+        int application = Array.IndexOf(lines, "[application]");
+        Assert.True(application > Array.IndexOf(lines, "[autoload]"), string.Join('\n', lines));
+        Assert.Equal(["", "config/project_settings_override=\"\"", "", "[input_devices]"], lines[(application + 1)..(application + 5)]);
     }
 
     [Fact]
     public void WriteCreatesTheWindowUnfocusedAndMinimizedInPlaceWhenUnfocusedAndNotQuiet()
     {
-        OverrideFile.Write(_project.Path, _project.Combine("bridge.gd"), false, quiet: false, unfocused: true, projectSettings: "");
+        OverrideFile.Write(_project.Path, Run(_project.Combine("bridge.gd")) with { Unfocused = true });
 
         string[] lines = File.ReadAllLines(OverrideFile.PathIn(_project.Path));
         int section = Array.IndexOf(lines, "[display]");
@@ -65,13 +74,15 @@ public sealed class OverrideFileTests : IDisposable
     }
 
     [Fact]
-    public void WriteLeavesTheWindowAloneWhenNotQuiet()
+    public void WriteStartsARunWindowedWhenNeitherQuietNorUnfocused()
     {
-        OverrideFile.Write(_project.Path, _project.Combine("bridge.gd"), false, quiet: false, unfocused: false, projectSettings: "");
+        OverrideFile.Write(_project.Path, Run(_project.Combine("bridge.gd")));
 
         string[] lines = File.ReadAllLines(OverrideFile.PathIn(_project.Path));
-        Assert.DoesNotContain("[display]", lines);
-        Assert.DoesNotContain(lines, line => line.StartsWith("window/", StringComparison.Ordinal));
+        int section = Array.IndexOf(lines, "[display]");
+        Assert.True(section > 0, string.Join('\n', lines));
+        Assert.Equal(["", "window/size/mode=0"], lines[(section + 1)..]);
+        Assert.Contains("config/project_settings_override=\"\"", lines);
     }
 
     [Fact]
@@ -79,7 +90,7 @@ public sealed class OverrideFileTests : IDisposable
     {
         string project = ProjectGodot(TaggedProjectGodot());
 
-        OverrideFile.Write(project, _project.Combine("bridge.gd"), false, quiet: true, unfocused: false, projectSettings: "");
+        OverrideFile.Write(project, Run(_project.Combine("bridge.gd")) with { Quiet = true });
 
         string[] lines = File.ReadAllLines(OverrideFile.PathIn(project));
         int section = Array.IndexOf(lines, "[display]");
@@ -93,6 +104,7 @@ public sealed class OverrideFileTests : IDisposable
                 "window/size/initial_position_type=0",
                 "window/size/initial_position_type.windows=0",
                 "window/size/initial_position=Vector2i(-9999, -9999)",
+                "window/size/mode=0",
             ],
             lines[(section + 1)..]
         );
@@ -106,14 +118,14 @@ public sealed class OverrideFileTests : IDisposable
         string project = ProjectGodot(TaggedProjectGodot());
         string flag = shutOutRealGamepads ? "true" : "false";
 
-        OverrideFile.Write(project, _project.Combine("bridge.gd"), shutOutRealGamepads, quiet: false, unfocused: false, projectSettings: "");
+        OverrideFile.Write(project, Run(_project.Combine("bridge.gd")) with { ShutOutRealGamepads = shutOutRealGamepads });
 
         string[] lines = File.ReadAllLines(OverrideFile.PathIn(project));
         int section = Array.IndexOf(lines, "[input_devices]");
         Assert.True(section > 0, string.Join('\n', lines));
         Assert.Equal(
-            ["", $"{OverrideFile.IgnoreJoypadOnUnfocusedSetting}={flag}", $"{OverrideFile.IgnoreJoypadOnUnfocusedSetting}.windows={flag}"],
-            lines[(section + 1)..]
+            ["", $"{OverrideFile.IgnoreJoypadOnUnfocusedSetting}={flag}", $"{OverrideFile.IgnoreJoypadOnUnfocusedSetting}.windows={flag}", ""],
+            lines[(section + 1)..Array.IndexOf(lines, "[display]")]
         );
     }
 
@@ -122,7 +134,7 @@ public sealed class OverrideFileTests : IDisposable
     {
         string project = ProjectGodot($"[input_devices]\n\nprobe/obj={TextValue48}\n{OverrideFile.IgnoreJoypadOnUnfocusedSetting}.windows=false\n");
 
-        OverrideFile.Write(project, _project.Combine("bridge.gd"), false, quiet: false, unfocused: false, projectSettings: "");
+        OverrideFile.Write(project, Run(_project.Combine("bridge.gd")));
 
         string[] lines = File.ReadAllLines(OverrideFile.PathIn(project));
         Assert.Contains($"{OverrideFile.IgnoreJoypadOnUnfocusedSetting}.windows=false", lines);
@@ -133,21 +145,22 @@ public sealed class OverrideFileTests : IDisposable
     {
         string project = ProjectGodot(TaggedProjectGodot());
 
-        OverrideFile.Write(project, _project.Combine("bridge.gd"), false, quiet: true, unfocused: false, projectSettings: "");
+        OverrideFile.Write(project, Run(_project.Combine("bridge.gd")) with { Quiet = true });
 
         Assert.DoesNotContain("some/other/setting", File.ReadAllText(OverrideFile.PathIn(project)), StringComparison.Ordinal);
     }
 
     [Fact]
-    public void WriteCarriesNoDisplayVariantsWhenItWritesNoDisplaySetting()
+    public void WriteCarriesNoDisplayVariantsOfSettingsItDoesNotWrite()
     {
         string project = ProjectGodot(TaggedProjectGodot());
 
-        OverrideFile.Write(project, _project.Combine("bridge.gd"), false, quiet: false, unfocused: false, projectSettings: "");
+        OverrideFile.Write(project, Run(_project.Combine("bridge.gd")));
 
         string[] lines = File.ReadAllLines(OverrideFile.PathIn(project));
-        Assert.DoesNotContain("[display]", lines);
-        Assert.DoesNotContain(lines, line => line.StartsWith("window/", StringComparison.Ordinal));
+        int section = Array.IndexOf(lines, "[display]");
+        Assert.True(section > 0, string.Join('\n', lines));
+        Assert.Equal(["", "window/size/mode=0"], lines[(section + 1)..]);
         Assert.Contains($"{OverrideFile.IgnoreJoypadOnUnfocusedSetting}.windows=false", lines);
     }
 
@@ -158,15 +171,40 @@ public sealed class OverrideFileTests : IDisposable
             "[application]\n\nconfig/name=\"Theirs\"\n\n[display]\n\nwindow/size/viewport_width=800\nsome/other/setting.windows=1\n"
         );
 
-        OverrideFile.Write(project, _project.Combine("bridge.gd"), false, quiet: true, unfocused: false, projectSettings: "");
+        OverrideFile.Write(project, Run(_project.Combine("bridge.gd")) with { Quiet = true });
 
         string[] lines = File.ReadAllLines(OverrideFile.PathIn(project));
         int section = Array.IndexOf(lines, "[display]");
         Assert.True(section > 0, string.Join('\n', lines));
         Assert.Equal(
-            ["", "window/size/no_focus=true", "window/size/initial_position_type=0", "window/size/initial_position=Vector2i(-9999, -9999)"],
+            [
+                "",
+                "window/size/no_focus=true",
+                "window/size/initial_position_type=0",
+                "window/size/initial_position=Vector2i(-9999, -9999)",
+                "window/size/mode=0",
+            ],
             lines[(section + 1)..]
         );
+    }
+
+    [Fact]
+    public void WriteCarriesTheProjectsFeatureVariantsOfTheWindowModeAndTheOverrideName()
+    {
+        string project = ProjectGodot(
+            "[application]\n\nconfig/project_settings_override.windows=\"user://window.cfg\"\n\n[display]\n\nwindow/size/mode.windows=3\n"
+        );
+
+        OverrideFile.Write(project, Run(_project.Combine("bridge.gd")));
+
+        string[] lines = File.ReadAllLines(OverrideFile.PathIn(project));
+        int application = Array.IndexOf(lines, "[application]");
+        Assert.True(application > 0, string.Join('\n', lines));
+        Assert.Equal(
+            ["", "config/project_settings_override=\"\"", "config/project_settings_override.windows=\"\"", ""],
+            lines[(application + 1)..(application + 5)]
+        );
+        Assert.Equal(["", "window/size/mode=0", "window/size/mode.windows=0"], lines[(Array.IndexOf(lines, "[display]") + 1)..]);
     }
 
     [Fact]
@@ -175,10 +213,10 @@ public sealed class OverrideFileTests : IDisposable
         string project = ProjectGodot(TaggedProjectGodot());
         string bridge = _project.Combine("bridge.gd");
 
-        OverrideFile.Write(project, bridge, false, quiet: true, unfocused: false, projectSettings: "");
+        OverrideFile.Write(project, Run(bridge) with { Quiet = true });
 
-        Assert.True(OverrideFile.SetsForThisServer(Text(), bridge, false, quiet: true, unfocused: false, projectSettings: ""));
-        Assert.False(OverrideFile.SetsForThisServer(Text(), bridge, false, quiet: false, unfocused: false, projectSettings: ""));
+        Assert.True(OverrideFile.SetsForThisServer(Text(), Run(bridge) with { Quiet = true }));
+        Assert.False(OverrideFile.SetsForThisServer(Text(), Run(bridge)));
     }
 
     [Fact]
@@ -192,12 +230,38 @@ public sealed class OverrideFileTests : IDisposable
                 + $"[display]\n\n{OverrideFile.NoFocusSetting}.windows=true\n"
         );
 
-        Assert.True(OverrideFile.SetsForThisServer(Text(), bridge, false, quiet: false, unfocused: false, projectSettings: ""));
+        Assert.True(OverrideFile.SetsForThisServer(Text(), Run(bridge) with { KeepsPlayerStart = true }));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void WriteLeavesAUserStartedGamesWindowAndSettingsFileAsTheyWere(bool unfocused)
+    {
+        OverrideRequest request = Run(_project.Combine("bridge.gd")) with { Unfocused = unfocused, KeepsPlayerStart = true };
+
+        OverrideFile.Write(_project.Path, request);
+
+        string[] lines = File.ReadAllLines(OverrideFile.PathIn(_project.Path));
+        int section = Array.IndexOf(lines, "[display]");
+        string[] display = section < 0 ? [] : lines[(section + 1)..];
+        Assert.Equal(unfocused ? ["", "window/size/no_focus=true", "window/size/mode=1"] : [], display);
+        Assert.DoesNotContain("[application]", lines);
+        Assert.True(OverrideFile.SetsForThisServer(Text(), request));
+    }
+
+    [Fact]
+    public void AFileWithoutTheWindowedStartLinesIsNotThisServersForARun()
+    {
+        OverrideRequest run = Run(_project.Combine("bridge.gd"));
+        OverrideFile.Write(_project.Path, run with { KeepsPlayerStart = true });
+
+        Assert.False(OverrideFile.SetsForThisServer(Text(), run));
     }
 
     private void AssertJoypadSetting(bool shutOutRealGamepads, string expected)
     {
-        OverrideFile.Write(_project.Path, _project.Combine("bridge.gd"), shutOutRealGamepads, false, unfocused: false, projectSettings: "");
+        OverrideFile.Write(_project.Path, Run(_project.Combine("bridge.gd")) with { ShutOutRealGamepads = shutOutRealGamepads });
 
         string[] lines = File.ReadAllLines(OverrideFile.PathIn(_project.Path));
         int section = Array.IndexOf(lines, "[input_devices]");
@@ -215,9 +279,7 @@ public sealed class OverrideFileTests : IDisposable
         File.WriteAllText(path, UserOverride);
         byte[] before = File.ReadAllBytes(path);
 
-        SessionException refused = Assert.Throws<SessionException>(() =>
-            OverrideFile.Write(_project.Path, _project.Combine("bridge.gd"), false, false, unfocused: false, projectSettings: "")
-        );
+        SessionException refused = Assert.Throws<SessionException>(() => OverrideFile.Write(_project.Path, Run(_project.Combine("bridge.gd"))));
 
         Assert.Contains(path, refused.Message, StringComparison.Ordinal);
         Assert.Equal(before, File.ReadAllBytes(path));
@@ -230,7 +292,7 @@ public sealed class OverrideFileTests : IDisposable
         File.WriteAllText(path, $"{OverrideFile.Marker}\n[autoload]\n\nGodotMcpBridge=\"*D:/gone/old_bridge.gd\"\n");
         string bridge = _project.Combine("new_bridge.gd");
 
-        OverrideFile.Write(_project.Path, bridge, false, false, unfocused: false, projectSettings: "");
+        OverrideFile.Write(_project.Path, Run(bridge));
 
         string content = File.ReadAllText(path);
         Assert.DoesNotContain("old_bridge.gd", content, StringComparison.Ordinal);
@@ -240,7 +302,7 @@ public sealed class OverrideFileTests : IDisposable
     [Fact]
     public void ReleaseDeletesAMarkedFile()
     {
-        OverrideFile.Write(_project.Path, _project.Combine("bridge.gd"), false, false, unfocused: false, projectSettings: "");
+        OverrideFile.Write(_project.Path, Run(_project.Combine("bridge.gd")));
 
         Assert.True(OverrideFile.Release(_project.Path));
         Assert.False(File.Exists(OverrideFile.PathIn(_project.Path)));
@@ -402,35 +464,35 @@ public sealed class OverrideFileTests : IDisposable
     public void AFileThisServerWroteSetsTheSameValuesAndNoOtherOnes()
     {
         string bridge = _project.Combine("bridge.gd");
-        OverrideFile.Write(_project.Path, bridge, shutOutRealGamepads: false, quiet: true, unfocused: false, projectSettings: "");
+        OverrideFile.Write(_project.Path, Run(bridge) with { Quiet = true });
 
-        Assert.True(OverrideFile.SetsForThisServer(Text(), bridge, shutOutRealGamepads: false, quiet: true, unfocused: false, projectSettings: ""));
-        Assert.False(OverrideFile.SetsForThisServer(Text(), bridge, shutOutRealGamepads: true, quiet: true, unfocused: false, projectSettings: ""));
-        Assert.False(OverrideFile.SetsForThisServer(Text(), bridge, shutOutRealGamepads: false, quiet: false, unfocused: false, projectSettings: ""));
-        Assert.False(OverrideFile.SetsForThisServer(Text(), _project.Combine("other.gd"), false, quiet: true, unfocused: false, projectSettings: ""));
+        Assert.True(OverrideFile.SetsForThisServer(Text(), Run(bridge) with { Quiet = true }));
+        Assert.False(OverrideFile.SetsForThisServer(Text(), Run(bridge) with { ShutOutRealGamepads = true, Quiet = true }));
+        Assert.False(OverrideFile.SetsForThisServer(Text(), Run(bridge)));
+        Assert.False(OverrideFile.SetsForThisServer(Text(), Run(_project.Combine("other.gd")) with { Quiet = true }));
     }
 
     [Fact]
     public void AnUnfocusedFileSetsNoValuesOfAFocusedWrite()
     {
         string bridge = _project.Combine("bridge.gd");
-        OverrideFile.Write(_project.Path, bridge, shutOutRealGamepads: false, quiet: false, unfocused: true, projectSettings: "");
+        OverrideFile.Write(_project.Path, Run(bridge) with { Unfocused = true });
 
-        Assert.True(OverrideFile.SetsForThisServer(Text(), bridge, shutOutRealGamepads: false, quiet: false, unfocused: true, projectSettings: ""));
-        Assert.False(OverrideFile.SetsForThisServer(Text(), bridge, shutOutRealGamepads: false, quiet: false, unfocused: false, projectSettings: ""));
+        Assert.True(OverrideFile.SetsForThisServer(Text(), Run(bridge) with { Unfocused = true }));
+        Assert.False(OverrideFile.SetsForThisServer(Text(), Run(bridge)));
     }
 
     [Fact]
     public void AFileThatDoesNotListThisServerIsNotItsWhateverItSets()
     {
         string bridge = _project.Combine("bridge.gd");
-        OverrideFile.Write(_project.Path, bridge, shutOutRealGamepads: false, quiet: false, unfocused: false, projectSettings: "");
+        OverrideFile.Write(_project.Path, Run(bridge));
         string path = OverrideFile.PathIn(_project.Path);
         string[] lines = File.ReadAllLines(path);
         lines[1] = $"{OverrideFile.OwnersPrefix}{Dead}";
         File.WriteAllText(path, string.Join('\n', lines) + "\n");
 
-        Assert.False(OverrideFile.SetsForThisServer(Text(), bridge, shutOutRealGamepads: false, quiet: false, unfocused: false, projectSettings: ""));
+        Assert.False(OverrideFile.SetsForThisServer(Text(), Run(bridge)));
     }
 
     [Fact]
@@ -442,7 +504,7 @@ public sealed class OverrideFileTests : IDisposable
 
         Assert.Null(missing);
         Assert.False(OverrideFile.IsMarked(Text()));
-        Assert.False(OverrideFile.SetsForThisServer(Text(), bridge, false, false, unfocused: false, projectSettings: ""));
+        Assert.False(OverrideFile.SetsForThisServer(Text(), Run(bridge)));
     }
 
     [Fact]
@@ -451,7 +513,7 @@ public sealed class OverrideFileTests : IDisposable
         string bridge = _project.Combine("bridge.gd");
         const string settings = "; godot-mcp project settings\n\n[gmcp]\n\nvalue=\"Seen\"\n";
 
-        OverrideFile.Write(_project.Path, bridge, false, false, unfocused: false, settings);
+        OverrideFile.Write(_project.Path, Run(bridge) with { ProjectSettings = settings });
 
         string text = File.ReadAllText(OverrideFile.PathIn(_project.Path));
         string autoload = $"{OverrideFile.AutoloadName}=\"*{bridge.Replace('\\', '/')}\"";
@@ -467,10 +529,10 @@ public sealed class OverrideFileTests : IDisposable
         string bridge = _project.Combine("bridge.gd");
         const string settings = "; godot-mcp project settings\n\n[foo]\n\nwindow/size/initial_position=1\n";
 
-        OverrideFile.Write(_project.Path, bridge, false, quiet: false, unfocused: false, settings);
+        OverrideFile.Write(_project.Path, Run(bridge) with { ProjectSettings = settings });
 
-        Assert.True(OverrideFile.SetsForThisServer(Text(), bridge, false, quiet: false, unfocused: false, settings));
-        Assert.False(OverrideFile.SetsForThisServer(Text(), bridge, false, quiet: true, unfocused: false, settings));
+        Assert.True(OverrideFile.SetsForThisServer(Text(), Run(bridge) with { ProjectSettings = settings }));
+        Assert.False(OverrideFile.SetsForThisServer(Text(), Run(bridge) with { Quiet = true, ProjectSettings = settings }));
     }
 
     [Fact]
@@ -490,7 +552,7 @@ public sealed class OverrideFileTests : IDisposable
             );
 
             SessionException refused = Assert.Throws<SessionException>(() =>
-                OverrideFile.Write(_project.Path, bridge, false, quiet: false, unfocused: false, ours)
+                OverrideFile.Write(_project.Path, Run(bridge) with { ProjectSettings = ours })
             );
 
             Assert.Equal(
@@ -511,16 +573,18 @@ public sealed class OverrideFileTests : IDisposable
     {
         OverrideFile.Write(
             _project.Path,
-            _project.Combine("bridge.gd"),
-            false,
-            false,
-            unfocused: false,
-            "; godot-mcp project settings\n\n[gmcp]\n\nvalue=\"Seen\"\n"
+            Run(_project.Combine("bridge.gd")) with
+            {
+                ProjectSettings = "; godot-mcp project settings\n\n[gmcp]\n\nvalue=\"Seen\"\n",
+            }
         );
 
         Assert.True(OverrideFile.Release(_project.Path));
         Assert.False(File.Exists(OverrideFile.PathIn(_project.Path)));
     }
+
+    /// <summary>A run's request with everything off: neither quiet nor unfocused, no pad shut-out, no project settings.</summary>
+    internal static OverrideRequest Run(string bridge) => new(bridge, false, false, false, false, "");
 
     /// <summary>The project's override.cfg, which the test has written.</summary>
     private string Text() => OverrideFile.ReadText(_project.Path)!;

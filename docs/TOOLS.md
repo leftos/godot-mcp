@@ -93,6 +93,10 @@ For an agent driving a Godot project through this server: which tool fits a job,
 - **Paging.** Long lists come back one page at a time with `total`, `offset` and, while more remain, `next`: pass `next` as the next call's `offset`. A value longer than its budget comes back as `{valuePreview, valueLength}`.
 - **Quiet by default.** `run_project` starts the game quiet: unfocused, off-screen, click-through, silent (unless `options.audible`), with no real input reaching it, with vsync off, and capped at 60 fps unless the project sets its own `application/run/max_fps` (a recording run keeps its fixed 60).
 
+  The window of a game the server starts (`run_project`, `restart_project`, `preview_scene`, a `run_scratches` scene), quiet or not, opens windowed even when the project sets full screen; a test harness's unfocused launch still opens minimized. A quiet attach's or arm's games open windowed too.
+
+  None of these games reads the settings file the project's `application/config/project_settings_override` names; [`projectSettings`](#run_project) can name one again. A game the user starts for a not-quiet attach or arm opens as they left it. While a session or arm of this server already holds the folder, its `override.cfg` stands, so a run beside a not-quiet arm or attach starts by that file, and the reverse.
+
   The engine's own pointer is not the drive's on a quiet windowed run (Windows; a quiet `run_project`, or a `run_scratches` scene with `options.windowed`): `get_viewport().get_mouse_position()`, `CanvasItem.get_global_mouse_position()` and `DisplayServer.mouse_get_position()` return leftover stack memory there, stable within a launch, different between launches, never following `click`, `hover` or `drag`, and `warp_mouse` does nothing.
 
   A visible run reads the real cursor and a headless run reads `Input`'s pointer, which every injected mouse event sets. Game code that must work under every run kind reads the input event's position; clicks and hovers still land, since the GUI picks at the event's own position.
@@ -300,7 +304,11 @@ For an agent driving a Godot project through this server: which tool fits a job,
 
   That refusal reads `options.projectSettings cannot set "<name>": godot-mcp's override.cfg sets it for the bridge (<the names>).` The names are `autoload/*`, `input_devices/joypads/ignore_joypad_on_unfocused_application`, `display/window/size/no_focus`, `display/window/size/initial_position_type`, `display/window/size/initial_position` and `display/window/size/mode`, each also followed by `.` and a feature tag (`display/window/size/no_focus.windows`).
 
-  The bridge's lines also overwrite the project's own feature-tagged variants of those keys (a `window/size/no_focus.windows` or `joypads/ignore_joypad_on_unfocused_application.linux` in `project.godot`), so a project's per-platform setting cannot undo a quiet or unfocused run or the pad shut-out. A string, or a raw value, holding a line break or another control character (beyond the LF, CR and TAB a string escapes) is refused, since the file takes one line per setting.
+  The bridge's lines also overwrite the project's own feature-tagged variants of those keys (a `window/size/no_focus.windows` or `joypads/ignore_joypad_on_unfocused_application.linux` in `project.godot`), and of `window/size/mode` and `config/project_settings_override`, so a project's per-platform setting cannot undo a quiet or unfocused run, the windowed start or the pad shut-out.
+
+  `application/config/project_settings_override` is not refused: `{"application/config/project_settings_override": "user://window.cfg"}` has the game read the player's own settings file again (give each feature-tagged variant the project sets too).
+
+  A string, or a raw value, holding a line break or another control character (beyond the LF, CR and TAB a string escapes) is refused, since the file takes one line per setting.
 
   Sessions on one folder must give the same `projectSettings`, like `quiet`: a new session that differs is refused with `Sessions on <folder> run with projectSettings=<summary>; start this one with the same value, or stop them first.`, and so is one beside another server's file with other settings, naming `projectSettings`.
 
@@ -418,7 +426,9 @@ The launch goes ahead unchecked when the project file is not readable XML or can
 
   Joins of different dormant games wait at once, beside each other and beside a plain attach; a second join of the same pid is refused naming the session that waits for it. A game started before `arm_project`, or on a folder not armed, has no bridge and never attaches: relaunch it while the folder is armed.
 
-  `quiet: true` creates the window unfocused, then parks it off-screen and caps it at 60 fps, but only a launcher can put a game on the hidden desktop, so it shows on the primary screen for a moment at start (longer when a breakpoint holds it before the bridge's `_ready`); a joined dormant game is parked at the join. On Godot 4.8 a window parked off-screen ignores the engine's Alt+Enter fullscreen shortcut until it is given back. A quiet attach shares a folder only with quiet sessions.
+  `quiet: true` creates the window unfocused and windowed, then parks it off-screen and caps it at 60 fps, and the game does not read the project's `project_settings_override` file.
+
+  Only a launcher can put a game on the hidden desktop, so it shows on the primary screen for a moment at start (longer when a breakpoint holds it before the bridge's `_ready`); a joined dormant game is parked at the join. On Godot 4.8 a window parked off-screen ignores the engine's Alt+Enter fullscreen shortcut until it is given back. A quiet attach shares a folder only with quiet sessions.
 
   On a folder this server armed, `quiet` and `shutOutRealGamepads` left out take the arm's values, and a value that differs from the arm is refused. An attached session has no captured output (`get_debug_output` refuses it), and cannot be restarted; `detach_project` ends it leaving the game running, `stop_project` ends it and quits the game. The error feed starts at the attach: errors a dormant game raised before it are not reported.
 
@@ -442,7 +452,7 @@ The launch goes ahead unchecked when the project file is not readable XML or can
 - **Use:** before launching games you may want to look at later (a smoke, `dtd.ps1 launch`, a player reaching a state), instead of a delayed launcher. `options {quiet, shutOutRealGamepads, mute}`, all false by default; every session on the folder but a `run_scratches` one must agree with `quiet` and `shutOutRealGamepads`, while an attach's `mute` may differ. A dormant game waits muted when the arm is `mute` or `quiet`, and gets its own mute back when disarmed.
 - **Edges:** a game already running at the call has no bridge and is never listed. Arming again with the same options returns the state; with different ones it is refused (disarm first), as is arming a folder another godot-mcp server armed with other options.
 
-  The arm lasts until `disarm_project` or the server exits. A quiet arm starts every game's window unfocused and parks it off-screen, a hand-launched one included. A dormant game checks for a join twice a second, even while paused, and registers no error logger until it is joined.
+  The arm lasts until `disarm_project` or the server exits. A quiet arm starts every game's window unfocused and windowed and parks it off-screen, a hand-launched one included, and those games do not read the project's `project_settings_override` file; a not-quiet arm's `override.cfg` sets neither. A dormant game checks for a join twice a second, even while paused, and registers no error logger until it is joined.
 
 ### `disarm_project`
 

@@ -12,6 +12,7 @@ What changed in each version of the godot-mcp server, newest first. The version 
 ### Changed
 
 - `run_scratches` plays the steps you name in the order you name them, after any setup steps, so you can replay a fault one step leaks into the next.
+- A game godot-mcp starts opens windowed, even in a full-screen project, and ignores the settings file where the game saves the player's own choices.
 
 ### Fixed
 

@@ -459,11 +459,14 @@ public sealed class HeadlessTests : IAsyncDisposable
         ProbeProject probe = Track(new ProbeProject());
         OverrideFile.Write(
             probe.Directory,
-            Installation.FindBridgeScript(),
-            shutOutRealGamepads: false,
-            quiet: true,
-            unfocused: false,
-            projectSettings: ""
+            new OverrideRequest(
+                Installation.FindBridgeScript(),
+                ShutOutRealGamepads: false,
+                Quiet: true,
+                Unfocused: false,
+                KeepsPlayerStart: false,
+                ProjectSettings: ""
+            )
         );
         OverrideOwner dead = new(Environment.ProcessId, OverrideOwner.Current.StartTicks - 1);
         string[] lines = File.ReadAllText(probe.OverrideFile).Split('\n');

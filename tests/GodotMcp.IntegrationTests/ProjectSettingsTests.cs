@@ -21,6 +21,8 @@ public sealed class ProjectSettingsTests : IAsyncDisposable
     /// <summary>The run's block as a refusal summarises it: the sections in ordinal order, then their keys.</summary>
     private const string Summarised = "application/run/max_fps=30, gmcp/test/value=\"Seen\"";
 
+    private const string PlayersFile = "res://player.cfg";
+
     private readonly ProbeProject _probe = new();
     private readonly SessionHarness _harness = new();
     private readonly ProjectTools _project;
@@ -79,6 +81,48 @@ public sealed class ProjectSettingsTests : IAsyncDisposable
         Assert.Contains("value=\"Seen\"", written, StringComparison.Ordinal);
         Assert.False(File.Exists(_probe.OverrideFile));
         Assert.Equal(project, File.ReadAllBytes(_probe.ProjectFile));
+    }
+
+    [Fact(Timeout = TestTimeouts.OwnLaunchMs)]
+    public async Task ARunOpensWindowedWithoutThePlayersOwnSettingsFileUnlessItsSettingsNameIt()
+    {
+        CancellationToken cancellation = TestContext.Current.CancellationToken;
+        OpenInFullScreenWithAPlayersFile();
+
+        await _project.RunProjectAsync(_probe.Directory, options: new RunOptions(Quiet: true), cancellationToken: cancellation);
+        JsonNode first = await RunAsync(
+            "return [DisplayServer.window_get_mode(), ProjectSettings.get_setting(\"application/config/project_settings_override\"), "
+                + "ProjectSettings.get_setting(\"display/window/size/mode\")]"
+        );
+        await _project.StopProjectAsync(session: null, cancellationToken: cancellation);
+        await _project.RunProjectAsync(
+            _probe.Directory,
+            options: new RunOptions(
+                Quiet: true,
+                ProjectSettings: new() { ["application/config/project_settings_override"] = JsonSerializer.SerializeToElement(PlayersFile) }
+            ),
+            cancellationToken: cancellation
+        );
+        JsonNode second = await RunAsync("return ProjectSettings.get_setting(\"display/window/size/mode\")");
+        await _project.StopProjectAsync(session: null, cancellationToken: cancellation);
+
+        Assert.Equal(0, first[2]!.GetValue<int>());
+        Assert.Equal(0, first[0]!.GetValue<int>());
+        Assert.Equal("", first[1]!.GetValue<string>());
+        Assert.Equal(3, second.GetValue<int>());
+    }
+
+    /// <summary>
+    /// Makes the probe open in full screen and read a player's settings file that asks for full screen too.
+    /// </summary>
+    private void OpenInFullScreenWithAPlayersFile()
+    {
+        const string fullScreen = "window/size/mode=3";
+        string settings = File.ReadAllText(_probe.ProjectFile)
+            .Replace("[application]\n", $"[application]\n\nconfig/project_settings_override=\"{PlayersFile}\"\n", StringComparison.Ordinal)
+            .Replace("[display]\n", $"[display]\n\n{fullScreen}\n", StringComparison.Ordinal);
+        File.WriteAllText(_probe.ProjectFile, settings);
+        File.WriteAllText(Path.Combine(_probe.Directory, "player.cfg"), $"[display]\n\n{fullScreen}\n");
     }
 
     /// <summary>Runs a script in the game and returns the value it returns.</summary>

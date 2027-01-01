@@ -1710,7 +1710,7 @@ internal sealed partial class SessionRegistry(BridgeListener listener, ILogger<G
             session.ProjectDir,
             bridgeScript,
             new ArmSettings(session.Quiet, session.ShutOutRealGamepads, session.Mute),
-            session.ProjectSettings,
+            (session.Kind == SessionKind.Attach && !session.Quiet, session.ProjectSettings),
             () => IsWriteHeldByOther(session)
         );
 
@@ -2359,7 +2359,7 @@ internal sealed partial class SessionRegistry(BridgeListener listener, ILogger<G
                 projectDir,
                 bridgeScript,
                 settings,
-                projectSettings: "",
+                (!settings.Quiet, ""),
                 () => HasLiveNonScratchSessionOn(projectDir, except: null)
             );
             GitExclude.Ensure(projectDir, OverrideFile.FileName, logger);
@@ -2477,40 +2477,40 @@ internal sealed partial class SessionRegistry(BridgeListener listener, ILogger<G
     /// <summary>
     /// Writes the marked override.cfg with this server among its owners, unless <paramref name="held"/> says this server
     /// already holds the folder and the file is there, or the file already lists this server with these settings; the folder
-    /// is recorded in <see cref="OverrideFolders"/> first. <paramref name="projectSettings"/> follows the bridge's lines, and is
-    /// empty for a write that is not a run's, as an arm's is.
+    /// is recorded in <see cref="OverrideFolders"/> first. <paramref name="start"/> says whether the player's own start is kept,
+    /// and gives the project settings that follow the bridge's lines, empty for a write that is not a run's, as an arm's is.
     /// </summary>
     /// <exception cref="SessionException">
     /// The project has its own override.cfg, or another live server's marked one injects another bridge or holds other settings.
     /// </exception>
-    private void WriteOverrideUnlessHeld(string projectDir, string bridgeScript, ArmSettings settings, string projectSettings, Func<bool> held) =>
+    private void WriteOverrideUnlessHeld(
+        string projectDir,
+        string bridgeScript,
+        ArmSettings settings,
+        (bool KeepsPlayer, string ProjectSettings) start,
+        Func<bool> held
+    ) =>
         OverrideFolders.RecordWhile(
             projectDir,
             () =>
             {
                 lock (_lock)
                 {
+                    OverrideRequest request = new(
+                        bridgeScript,
+                        settings.ShutOutRealGamepads,
+                        settings.Quiet,
+                        LaunchesUnfocused,
+                        start.KeepsPlayer,
+                        start.ProjectSettings
+                    );
                     string? text = OverrideFile.ReadText(projectDir);
-                    if (
-                        text is not null
-                        && OverrideFile.IsMarked(text)
-                        && (
-                            held()
-                            || OverrideFile.SetsForThisServer(
-                                text,
-                                bridgeScript,
-                                settings.ShutOutRealGamepads,
-                                settings.Quiet,
-                                LaunchesUnfocused,
-                                projectSettings
-                            )
-                        )
-                    )
+                    if (text is not null && OverrideFile.IsMarked(text) && (held() || OverrideFile.SetsForThisServer(text, request)))
                     {
                         return;
                     }
 
-                    OverrideFile.Write(projectDir, bridgeScript, settings.ShutOutRealGamepads, settings.Quiet, LaunchesUnfocused, projectSettings);
+                    OverrideFile.Write(projectDir, request);
                 }
             }
         );

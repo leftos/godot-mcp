@@ -13,6 +13,9 @@ public sealed class ScratchSessionSettingsTests : IAsyncDisposable
     private static readonly ArmSettings Loud = new(Quiet: false, ShutOutRealGamepads: false, Mute: false);
     private static readonly ArmSettings Quiet = new(Quiet: true, ShutOutRealGamepads: false, Mute: false);
 
+    private const string OverrideNameSetting = "config/project_settings_override=";
+    private const string EmptiedOverrideName = OverrideNameSetting + "\"\"";
+
     private readonly RegistryHarness _harness = new();
     private Process? _foreign;
 
@@ -39,6 +42,7 @@ public sealed class ScratchSessionSettingsTests : IAsyncDisposable
         string file = File.ReadAllText(OverrideFile.PathIn(alpha));
         Assert.DoesNotContain($"{OverrideFile.InitialPositionSetting}=", file, StringComparison.Ordinal);
         Assert.Contains($"{OverrideFile.IgnoreJoypadOnUnfocusedSetting}=false", file, StringComparison.Ordinal);
+        Assert.DoesNotContain(OverrideNameSetting, file, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -116,7 +120,39 @@ public sealed class ScratchSessionSettingsTests : IAsyncDisposable
         ArmState armed = await _harness.Sessions.ArmAsync(alpha, Loud, TestContext.Current.CancellationToken);
 
         Assert.False(armed.Quiet);
-        Assert.DoesNotContain($"{OverrideFile.InitialPositionSetting}=", File.ReadAllText(OverrideFile.PathIn(alpha)), StringComparison.Ordinal);
+        string file = File.ReadAllText(OverrideFile.PathIn(alpha));
+        Assert.DoesNotContain($"{OverrideFile.InitialPositionSetting}=", file, StringComparison.Ordinal);
+        Assert.DoesNotContain(OverrideNameSetting, file, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task AQuietArmEmptiesThePlayersOverrideName()
+    {
+        string alpha = _harness.Project("alpha");
+
+        await _harness.Sessions.ArmAsync(alpha, Quiet, TestContext.Current.CancellationToken);
+
+        Assert.Contains(EmptiedOverrideName, File.ReadAllText(OverrideFile.PathIn(alpha)), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task AQuietAttachEmptiesThePlayersOverrideName()
+    {
+        string alpha = _harness.Project("alpha");
+
+        await _harness.StartWaitingAttachAsync(Drive(alpha, "drive", quiet: true, shutOutRealGamepads: false));
+
+        Assert.Contains(EmptiedOverrideName, File.ReadAllText(OverrideFile.PathIn(alpha)), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ARunEmptiesThePlayersOverrideName()
+    {
+        string alpha = _harness.Project("alpha");
+
+        await StartScratchWithItsFileAsync(alpha);
+
+        Assert.Contains(EmptiedOverrideName, File.ReadAllText(OverrideFile.PathIn(alpha)), StringComparison.Ordinal);
     }
 
     [Fact]
