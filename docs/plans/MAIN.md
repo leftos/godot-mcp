@@ -4,7 +4,9 @@
 
 ## Do first
 
+- [ ] GMCP-697 itest: profile the groups and measure what sharing an engine process saves · release vNext — Urgent · Singles
 - [!] GMCP-592 Find the unit test that flaked in CI run 42982648818 · release vNext — Urgent · Singles
+- [ ] GMCP-689 run_project, run_scratches: a throwaway user:// cannot be kept past the stop · release vNext — High · Singles
 
 ## Ideas from the survey and the projects
 
@@ -30,10 +32,18 @@
 - [ ] GMCP-466 Scratch user data: stop and retire wait for a game the console wrapper outlived; resolve the seed's links
 - [ ] GMCP-476 Prep: do not record a routed build whose gate brought no outputs back
 - [ ] GMCP-477 Prep: hash the build inputs before the build, so an edit during it is not recorded as built
+- [ ] GMCP-699 Error feed: report unobserved C# Task exceptions
+- [ ] GMCP-700 A C# CPU profile of a running game: the most expensive methods while the agent drives
+- [ ] GMCP-701 Pick the scratch scenes a change affects
+- [ ] GMCP-702 Spike: C# hot reload of method bodies in a running game
+- [ ] GMCP-704 watch: render-time tracks, GPU and CPU milliseconds per viewport
+- [ ] GMCP-705 Skill: a playtest method built on requirement checkpoints
+- [ ] GMCP-706 watch, batch_drive and scratch steps: rules that must hold on every frame, with a verdict
+- [ ] GMCP-707 Export a preset and smoke-test the exported build
 
 ## Singles
 
-### Tests and the itest harness (15/39 done)
+### Tests and the itest harness (19/47 done)
 - [ ] GMCP-82 Let run.ps1 drive run twice in one tree under its own log names
 - [ ] GMCP-103 Map scratch fixture changes to the scratch itest group alone
 - [ ] GMCP-159 itest: move scratch and reads out of the timing lane
@@ -58,13 +68,16 @@
 - [ ] GMCP-521 Unit tests: a default SessionRegistry opens the machine-wide override list
 - [ ] GMCP-629 gdtest runner: count errors logged at a test file's load and after the last test; clear run.ps1's PSScriptAnalyzer warnings
 - [ ] GMCP-631 TimeTests.AWaitMetOnAnUndrawnFrameWarnsWithNoImage waits on a 1 ms wall timer and a 300 ms sleep
+- [ ] GMCP-696 Move xunit.v3 from 4.0.1 to 4.0.3 or later
+- [ ] GMCP-698 Make Godot 4.8 the default engine of this repo's tests and fixtures · release vNext
+- [ ] GMCP-711 itest scratchparallel was killed as stalled: find whether it hung or only ran silent · release vNext
 
-### Prep and validate (6/9 done)
+### Prep and validate (7/10 done)
 - [ ] GMCP-465 Process sessions: join the own-work job or say in ARCHITECTURE.md that their CPU counts as load
 - [ ] GMCP-495 validate reports a csproj-level MSBuild error with no code as a red build with no errors
 - [ ] GMCP-520 Prep: an asset in a folder Godot skips makes an import due on every request
 
-### Session lifecycle and override.cfg (8/19 done)
+### Session lifecycle and override.cfg (9/22 done)
 - [ ] GMCP-265 Lead a backstop's failure text with the wall time that passed
 - [ ] GMCP-266 Log a launch's handshake times
 - [ ] GMCP-288 GitExclude: cache a folder's git rev-parse answers across launches
@@ -76,8 +89,9 @@
 - [ ] GMCP-399 run_process: a ready wait ended by its backstop still says 'within N s of load-adjusted time'
 - [ ] GMCP-529 Session exit hardening: no process-lock reads under the registry locks, and the restart-after-exit window
 - [ ] GMCP-630 list_sessions holders view: judge an unreadable owner entry as the release does
+- [ ] GMCP-713 override.cfg: a not-quiet arm made during a run keeps the run's windowed start after the run stops
 
-### Scratch runner (13/22 done)
+### Scratch runner (14/23 done)
 - [ ] GMCP-149 Keep run_scratches' exit lines as short as a failing step's
 - [ ] GMCP-204 run_scratches until: clearer refusals for raw JSON errors, output/uiChanged kinds, and a paused tree
 - [ ] GMCP-316 run_scratches steps: the bridge's PlayStep refusal form, a duplicate map key, the options summary
@@ -127,7 +141,7 @@
 - [ ] GMCP-375 dropIdle: a call the server stopped waiting for leaves the clip though the game still runs it
 - [ ] GMCP-376 wait_for then.record: its mark does not close the other calls open at its frame
 
-### Output destinations and screenshots (4/11 done)
+### Output destinations and screenshots (5/12 done)
 - [ ] GMCP-327 engineArgs can write any file through --log-file and --write-movie
 - [ ] GMCP-329 Small gaps: baseline device names, ScenePlan's parameter count, save_screenshot's git calls
 - [ ] GMCP-334 save_screenshot: off Windows a capture symlink is followed and copied (final-path checks skipped)
@@ -146,13 +160,13 @@
 - [ ] GMCP-458 simulate_action: reach a game that reads its keys in _unhandled_key_input
 - [ ] GMCP-497 Expand simulate_input's pressed-omitted events on the server, as frame_control step does
 
-### C# helper and values (0/4 done)
+### C# helper and values (1/5 done)
 - [ ] GMCP-250 Serialise C# helper copy misses so a concurrent prune cannot delete another call's in-flight copy
 - [ ] GMCP-251 Compare the C# helper's build stamp without building a string per call
 - [ ] GMCP-324 Bound the total lazy items of one unbounded C# value write
 - [ ] GMCP-325 Write a LINQ grouping with its key
 
-### Bridge connection (0/2 done)
+### Bridge connection (1/3 done)
 - [ ] GMCP-216 A cancel mid-write may leave a partial frame on the bridge connection
 - [ ] GMCP-373 Bridge: a late reply from a lost connection can answer a reused id on the re-attached one
 
@@ -179,12 +193,12 @@
 - [ ] GMCP-586 A process session that cannot start says Godot could not be started
 - [ ] GMCP-587 Split the two bridge scripts that sit at gdlint's file length limit
 - [ ] GMCP-627 call_method: itests for a refused callv and for an inner propagate_call refusal through real engine text
-- [ ] GMCP-635 Scratch runner: let a slowed but correct game pass its paced steps and untils with a stall guard on the game's clock · release vNext+1
+- [ ] GMCP-635 Scratch runner: let a slowed but correct game pass its paced steps and untils with a stall guard on the game's clock · release vNext
 - [ ] GMCP-636 validate shaders: include-path case, uid includes, a scene's shader errors twice, and preprocessor hints · release vNext
-- [ ] GMCP-646 prepare off: stop running the stale-assembly check on scratch scenes' and the preview's own launches · release vNext+1
+- [ ] GMCP-646 prepare off: stop running the stale-assembly check on scratch scenes' and the preview's own launches · release vNext
 - [ ] GMCP-650 run_scratches: read capture.steps number tokens as options.steps does (3.0 is step 3)
 - [ ] GMCP-652 batch_drive summary: keep raised calls nested in start and then
-- [ ] GMCP-656 scratch protocol: an optional settle query so a second PlayStep is refused naming the running step · release vNext+1
+- [ ] GMCP-656 scratch protocol: an optional settle query so a second PlayStep is refused naming the running step · release vNext
 - [ ] GMCP-663 Launcher: name the install command when the pointer or its server is missing
 - [ ] GMCP-664 Refuse a relative projectPath instead of resolving it against the server's working folder
 - [ ] GMCP-666 Scratch command line: --capture-folder to keep step shots, as options.capture.folder does
@@ -195,6 +209,7 @@
 - [ ] GMCP-685 A restart during a second stop's collection could have its new game killed · release vNext
 - [ ] GMCP-687 fired: the disabled-button warning can be wrong on Godot 4.8, where such a press may still fire pressed · release vNext
 - [ ] GMCP-688 Scratch user data stays behind when a program a 4.8 game started still holds it at the game's exit · release vNext
+- [ ] GMCP-695 Build: keep the commit sha out of the assemblies of everyday builds
 
 ## Docs
 
