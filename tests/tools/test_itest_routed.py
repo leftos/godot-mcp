@@ -8,6 +8,8 @@ import subprocess
 import tomllib
 from pathlib import Path
 
+import pytest
+
 RUN_PS1 = Path(__file__).resolve().parents[2] / "run.ps1"
 DESKTOP = Path(__file__).resolve().parents[2] / ".gate" / "desktop.toml"
 
@@ -114,6 +116,7 @@ $calls = CALLS
 $prior = 0
 if (Test-Path -LiteralPath $calls) { $prior = @(Get-Content -LiteralPath $calls).Count }
 Add-Content -LiteralPath $calls -Value ($words -join ' ') -Encoding utf8
+Add-Content -LiteralPath "$calls.inner" -Value "during:$env:GMCP_ITEST_INNER" -Encoding utf8
 Write-Output 'stub gate ran'
 $statuses = @(STATUSES)
 if ($prior -lt $statuses.Count) { exit $statuses[$prior] }
@@ -324,6 +327,29 @@ def test_a_routed_itest_runs_the_capture_group_after_a_failed_first_gate(tmp_pat
 
     assert result.returncode == 1, result.stdout + result.stderr
     assert calls == [HIDDEN_RUN, CAPTURE_RUN]
+
+
+@pytest.mark.parametrize("callers", [None, "caller"], ids=["unset", "set"])
+def test_a_routed_itest_marks_the_inner_run_and_restores_the_callers_value(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, callers: str | None
+) -> None:
+    if callers is None:
+        monkeypatch.delenv("GMCP_ITEST_INNER", raising=False)
+    else:
+        monkeypatch.setenv("GMCP_ITEST_INNER", callers)
+    root = tmp_path / "repo"
+    (root / ".tmp").mkdir(parents=True)
+    (tmp_path / "tables.ps1").write_text(TABLES, encoding="utf-8", newline="\n")
+    stub, calls = _write_stub(tmp_path, [PASSED], [0])
+    after = 'Write-Output "after:$env:GMCP_ITEST_INNER"'
+    driver = ROUTED_DRIVER.replace("exit (Invoke-ItestRouted", "$status = (Invoke-ItestRouted")
+    driver += f"{after}\nexit $status\n"
+
+    result = _run(driver, tmp_path, {"-Root": str(root), "-Stub": str(stub), "-GroupNames": "capture"})
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert Path(f"{calls}.inner").read_text(encoding="utf-8").splitlines() == ["during:1"]
+    assert result.stdout.splitlines()[-1] == f"after:{callers or ''}"
 
 
 def test_itest_in_gate_refuses_the_capture_group(tmp_path: Path) -> None:

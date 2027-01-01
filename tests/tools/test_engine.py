@@ -39,6 +39,7 @@ def _routed_call(repo: Path, engine: str, log_name: str, ceiling: str, slot: str
     head = ["run", "--cd", str(repo.resolve()), "--log", log, "--timeout", ceiling, "--slot", slot, "--tail", "15", "--godot", engine]
     if not markers:
         head.append("--no-markers")
+    head += ["--env", "GMCP_ITEST_INNER=1"]
     return [*head, "--", *inner]
 
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -82,6 +83,12 @@ def _change(repo: Path, relative: str) -> None:
     path = repo / relative
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("changed\n", encoding="utf-8", newline="\n")
+
+
+def _commit_change(repo: Path, relative: str) -> None:
+    _change(repo, relative)
+    _git(repo, "add", "--all")
+    _git(repo, "commit", "--quiet", "-m", relative)
 
 
 def _itest_groups(repo: Path, since: str = "HEAD") -> subprocess.CompletedProcess[str]:
@@ -220,6 +227,35 @@ def test_the_split_lifecycle_and_sessions_classes_select_their_own_groups(repo: 
     assert _selected(_itest_groups(repo)) == groups
 
 
+def test_since_a_ref_that_moved_past_the_branch_selects_only_the_branchs_files(repo: Path) -> None:
+    _git(repo, "branch", "moved")
+    _commit_change(repo, "headless/operations.gd")
+    _git(repo, "checkout", "--quiet", "moved")
+    _commit_change(repo, "notes.txt")
+    _git(repo, "checkout", "--quiet", "-")
+    _change(repo, "src/GodotMcp.Server/Tools/StateMerge.cs")
+
+    result = _itest_groups(repo, since="moved")
+
+    assert _selected(result) == ["reads", "headless", "scene", "nodes"]
+    assert "groups from 2 changed files" in result.stdout
+
+
+@pytest.mark.parametrize(
+    ("changed", "groups"),
+    [
+        (".gate/toolchain.toml", ALL_BUT_VISIBLE),
+        (".gate/desktop.toml", []),
+        ("tools/hooks/push-check.sh", []),
+    ],
+)
+def test_the_gate_and_hook_files_select_by_their_rules(repo: Path, changed: str, groups: list[str]) -> None:
+    _change(repo, changed)
+    result = _itest_groups(repo)
+    assert _selected(result) == groups
+    assert "unmapped" not in result.stdout
+
+
 def test_an_unknown_ref_stops_with_status_2_and_gits_message(repo: Path) -> None:
     result = _itest_groups(repo, since="no-such-ref")
     assert result.returncode == 2, result.stdout + result.stderr
@@ -228,8 +264,10 @@ def test_an_unknown_ref_stops_with_status_2_and_gits_message(repo: Path) -> None
 
 
 def _itest(repo: Path, *arguments: str) -> subprocess.CompletedProcess[str]:
+    """Runs run.ps1 itest; an -InGate run gets the variable the gate run that starts it would set."""
     command = ["pwsh", "-NoProfile", "-File", str(repo / "run.ps1"), "itest", *arguments]
-    return subprocess.run(command, capture_output=True, text=True, timeout=120, check=False)
+    env = {**os.environ, "GMCP_ITEST_INNER": "1"} if "-InGate" in arguments else None
+    return subprocess.run(command, capture_output=True, text=True, timeout=120, check=False, env=env)
 
 
 def test_a_filter_spanning_the_visible_and_hidden_groups_is_refused(repo: Path) -> None:
@@ -283,9 +321,13 @@ def _gate_args(repo: Path) -> Path:
     return repo / ".tmp" / "gate-args.txt"
 
 
+# The gate option that marks the command behind it as the inner command of a gate run.
+INNER_ENV = ["--env", "GMCP_ITEST_INNER=1"]
+
+
 def _gate_call(repo: Path, *selection: str) -> list[str]:
     log = str((repo / ".tmp" / "itest-gate.log").resolve())
-    head = ["run", "--cd", str(repo.resolve()), "--log", log, "--timeout", "1800", "--slot", "heavy", "--tail", "15", "--"]
+    head = ["run", "--cd", str(repo.resolve()), "--log", log, "--timeout", "1800", "--slot", "heavy", "--tail", "15", *INNER_ENV, "--"]
     return [*head, "pwsh", "-NoProfile", "-File", "run.ps1", "itest", "-InGate", *selection]
 
 
@@ -345,6 +387,15 @@ def test_a_filtered_itest_passes_its_filter_through(routed_repo: Path) -> None:
 
     assert result.returncode == 7, result.stdout + result.stderr
     assert _recorded_gate_call(routed_repo) == _gate_call(routed_repo, "-Filter", "*SessionStopTests")
+
+
+def test_an_itest_of_the_capture_group_marks_its_gate_run(routed_repo: Path) -> None:
+    result = _itest(routed_repo, "-Groups", "capture")
+
+    assert result.returncode == 7, result.stdout + result.stderr
+    words = _gate_args(routed_repo).read_text(encoding="utf-8-sig").splitlines()
+    assert words[words.index("--env") + 1] == "GMCP_ITEST_INNER=1"
+    assert words[words.index("--") + 1 :] == ["pwsh", "-NoProfile", "-File", "run.ps1", "itest-capture"]
 
 
 def test_an_itest_in_its_gate_does_not_call_the_gate_again(routed_repo: Path) -> None:

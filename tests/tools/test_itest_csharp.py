@@ -9,8 +9,11 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from test_itest_groups import _gate_args, _make_routed_repo
 
 RUN_PS1 = Path(__file__).resolve().parents[2] / "run.ps1"
+# The variable the gate run that starts itest-csharp sets.
+INNER = {"GMCP_ITEST_INNER": "1"}
 # Records each call's arguments, prints them, and fails the helper's publish (GodotMcp.Dotnet.csproj) with status 3.
 FAKE_DOTNET = "\r\n".join(
     [
@@ -96,7 +99,7 @@ def test_the_group_lays_out_the_helper_builds_the_tests_then_runs_them_without_a
     fake.mkdir()
     (fake / "dotnet.cmd").write_text(FAKE_DOTNET_TEST_FAILS, encoding="utf-8", newline="")
     calls = tmp_path / "calls.txt"
-    env = {**os.environ, "PATH": f"{fake}{os.pathsep}{os.environ['PATH']}", "FAKE_DOTNET_CALLS": str(calls)}
+    env = {**os.environ, "PATH": f"{fake}{os.pathsep}{os.environ['PATH']}", "FAKE_DOTNET_CALLS": str(calls), **INNER}
 
     command = ["pwsh", "-NoProfile", "-File", str(root / "run.ps1"), "itest-csharp"]
     if test_filter:
@@ -146,6 +149,7 @@ def test_the_group_inside_an_itest_run_that_built_the_project_skips_the_build_an
         "PATH": f"{fake}{os.pathsep}{os.environ['PATH']}",
         "FAKE_DOTNET_CALLS": str(calls),
         "GMCP_ITEST_BUILT": "1",
+        **INNER,
     }
 
     command = ["pwsh", "-NoProfile", "-File", str(root / "run.ps1"), "itest-csharp"]
@@ -170,7 +174,7 @@ def test_the_group_publishes_the_helper_itself_and_a_failed_publish_fails_it_nam
     fake.mkdir()
     (fake / "dotnet.cmd").write_text(FAKE_DOTNET, encoding="utf-8", newline="")
     calls = tmp_path / "calls.txt"
-    env = {**os.environ, "PATH": f"{fake}{os.pathsep}{os.environ['PATH']}", "FAKE_DOTNET_CALLS": str(calls)}
+    env = {**os.environ, "PATH": f"{fake}{os.pathsep}{os.environ['PATH']}", "FAKE_DOTNET_CALLS": str(calls), **INNER}
 
     command = ["pwsh", "-NoProfile", "-File", str(root / "run.ps1"), "itest-csharp"]
     result = subprocess.run(command, capture_output=True, text=True, timeout=60, check=False, env=env)
@@ -184,3 +188,42 @@ def test_the_group_publishes_the_helper_itself_and_a_failed_publish_fails_it_nam
     assert f"itest-csharp: dotnet publish of helper failed (status 3); its log is {log}" in result.stdout
     assert "fake dotnet publish" in log.read_text(encoding="utf-8")
     assert not (root / "bin" / "dotnet").exists()
+
+
+@pytest.mark.skipif(os.name != "nt", reason="the stand-in dotnet is a .cmd")
+@pytest.mark.parametrize("marker", [None, "0"], ids=["unset", "other"])
+@pytest.mark.parametrize(
+    ("arguments", "refusal"),
+    [
+        (
+            ["itest-capture"],
+            "itest-capture is the inner command of a gate run and has no gate of its own: run.ps1 itest -Groups capture",
+        ),
+        (
+            ["itest-csharp"],
+            "itest-csharp is the inner command of a gate run and has no gate of its own: run.ps1 itest -Groups csharp",
+        ),
+        (["itest", "-InGate"], "itest -InGate is the inner command of a gate run and has no gate of its own: run.ps1 itest"),
+    ],
+    ids=["capture", "csharp", "in-gate"],
+)
+def test_an_inner_command_run_by_hand_is_refused_before_anything_is_built(
+    tmp_path: Path, arguments: list[str], refusal: str, marker: str | None
+) -> None:
+    root = _make_routed_repo(tmp_path)
+    fake = tmp_path / "fake"
+    fake.mkdir()
+    (fake / "dotnet.cmd").write_text(FAKE_DOTNET, encoding="utf-8", newline="")
+    calls = tmp_path / "calls.txt"
+    env = {**os.environ, "PATH": f"{fake}{os.pathsep}{os.environ['PATH']}", "FAKE_DOTNET_CALLS": str(calls)}
+    env.pop("GMCP_ITEST_INNER", None)
+    if marker is not None:
+        env["GMCP_ITEST_INNER"] = marker
+
+    command = ["pwsh", "-NoProfile", "-File", str(root / "run.ps1"), *arguments]
+    result = subprocess.run(command, capture_output=True, text=True, timeout=60, check=False, env=env)
+
+    assert result.returncode == 2, result.stdout + result.stderr
+    assert result.stderr.strip() == refusal
+    assert not calls.exists()
+    assert not _gate_args(root).exists()

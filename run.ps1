@@ -5,6 +5,8 @@
 Builds, tests, formats and publishes godot-mcp.
 
 .DESCRIPTION
+itest -InGate, itest-csharp and itest-capture are the inner commands of a gate run, refused with status 2 and the run.ps1
+words to use instead unless GMCP_ITEST_INNER is 1, which the routed run that starts them sets.
 Every command but itest -InGate, itest-groups, itest-csharp and itest-capture (which run inside their caller's gate) runs under gate run,
 called through the repo's wrapper tools/gate.ps1, which hands it to the installed gate.exe (on a machine without one the
 wrapper runs the command directly, with no log, slot or watchdog): its whole output goes to .tmp/<command>.log, the last
@@ -89,11 +91,11 @@ watchdog.
            log's last lines and "itest-capture: dotnet <step> failed (status <n>); its log is <path>" (<step> being
            "publish of capture" or "build of the test project"), and exits with its status.
   itest-groups  names the itest groups the changes since -Since <ref> touch, running nothing and taking no gate: the
-           changed files are the tracked files that differ from the ref (git diff --name-only <ref>, the working tree
-           included) and the untracked files git does not ignore. Each file goes through the rules table at the top of
-           this script, the first matching pattern deciding (anything under bridge/ selects every group but the visible
-           ones, since godot_mcp_bridge.gd preloads every module), and a file no rule maps selects every group. A
-           visible group (capture), whose windows need a visible desktop, is selected only by a change to what it
+           changed files are the tracked files that differ from the merge base of the ref and HEAD (the ref itself where
+           the two share no history; the working tree included) and the untracked files git does not ignore. Each file goes
+           through the rules table at the top of this script, the first matching pattern deciding (anything under bridge/
+           selects every group but the visible ones, since godot_mcp_bridge.gd preloads every module), and a file no rule
+           maps selects every group. A visible group (capture), whose windows need a visible desktop, is selected only by a change to what it
            tests: the capture helper, the real-time recording, the window handle the hello reports
            (bridge/godot_mcp_window.gd and bridge/godot_mcp_bridge.gd), tools/hidden-desktop.ps1, Installation.cs or
            the integration tests' fixtures and support project, or by a file no rule maps or its own test classes. It
@@ -417,6 +419,10 @@ $itestRules = @(
     @('tests/tools/**', 'none'),
     @('tools/*.py', 'none'),
     @('.github/**', 'none'),
+    # The engine the builder runs the tests on.
+    @('.gate/toolchain.toml', 'all'),
+    @('.gate/**', 'none'),
+    @('tools/hooks/**', 'none'),
     @('CodeMetricsConfig.txt', 'none'),
     @('LICENSE', 'none'),
     @('.gitattributes', 'none'),
@@ -949,12 +955,33 @@ function Get-ItestFileGroup {
     return @{ Groups = @($itestGroups.Keys); Unmapped = $true }
 }
 
-# The files changed since a ref, @{ Status; Files }: the tracked files that differ from it, the working tree included,
-# and the untracked files git does not ignore, each once, '/'-separated from the repo root. Status 2, with git's message
-# on stderr, when git cannot resolve the ref.
+# What the working tree is compared with for a ref, @{ Status; Base }: the merge base of the ref and HEAD, so that what
+# landed on the ref's branch since this one left it is no change of this one, or the ref itself where the two share no
+# history. Status 2, with git's message on stderr, when git cannot resolve the ref.
+function Get-ChangeBase {
+    param([Parameter(Mandatory)] [string]$Since)
+    $output = @(& git -C $root merge-base $Since HEAD 2>&1)
+    if ($LASTEXITCODE -eq 0) {
+        return @{ Status = 0; Base = @($output | Where-Object { $_ -is [string] })[0] }
+    }
+    # git prints nothing and exits 1 for two histories with no common commit.
+    if ($LASTEXITCODE -eq 1 -and $output.Count -eq 0) {
+        return @{ Status = 0; Base = $Since }
+    }
+    $output | ForEach-Object { [Console]::Error.WriteLine("$_") }
+    return @{ Status = 2; Base = '' }
+}
+
+# The files changed since a ref, @{ Status; Files }: the tracked files that differ from its merge base with HEAD
+# (Get-ChangeBase), the working tree included, and the untracked files git does not ignore, each once, '/'-separated from
+# the repo root. Status 2, with git's message on stderr, when git cannot resolve the ref.
 function Get-ChangedFile {
     param([Parameter(Mandatory)] [string]$Since)
-    $tracked = @(& git -C $root -c core.quotepath=off diff --name-only $Since -- 2>&1)
+    $from = Get-ChangeBase -Since $Since
+    if ($from.Status -ne 0) {
+        return @{ Status = $from.Status; Files = @() }
+    }
+    $tracked = @(& git -C $root -c core.quotepath=off diff --name-only $from.Base -- 2>&1)
     if ($LASTEXITCODE -ne 0) {
         $tracked | ForEach-Object { [Console]::Error.WriteLine("$_") }
         return @{ Status = 2; Files = @() }
@@ -1618,6 +1645,20 @@ function Get-EngineRefusal {
     return ''
 }
 
+# Ends the script with status 2 unless a gate run started it (GMCP_ITEST_INNER, which Invoke-RoutedGate sets and every
+# process under its run inherits): -Verb is a gate run's inner command, which has no gate, log or watchdog of its own, and
+# -Instead the run.ps1 words that take one.
+function Exit-UnlessInnerRun {
+    param(
+        [Parameter(Mandatory)] [string]$Verb,
+        [Parameter(Mandatory)] [string]$Instead
+    )
+    if ($env:GMCP_ITEST_INNER -ne '1') {
+        [Console]::Error.WriteLine("$Verb is the inner command of a gate run and has no gate of its own: run.ps1 $Instead")
+        exit 2
+    }
+}
+
 # The path of a routed run's log: .tmp/<Name>-<Engine>.log when -Engine is given, so runs of two engines in one tree keep
 # their logs apart, else .tmp/<Name>.log as before.
 function Get-RoutedLog {
@@ -1655,8 +1696,18 @@ function Invoke-RoutedGate {
     if ($NoMarkers) {
         $gateOptions += '--no-markers'
     }
-    & $pwshPath -NoProfile -File $gateWrapper @gateOptions -- @Inner | Out-Host
-    $status = $LASTEXITCODE
+    # Marks what the gate runs as its inner command (Exit-UnlessInnerRun): set here too for the processes it starts, and
+    # passed as --env, which reaches a builder.
+    $gateOptions += @('--env', 'GMCP_ITEST_INNER=1')
+    $innerBefore = $env:GMCP_ITEST_INNER
+    $env:GMCP_ITEST_INNER = '1'
+    try {
+        & $pwshPath -NoProfile -File $gateWrapper @gateOptions -- @Inner | Out-Host
+        $status = $LASTEXITCODE
+    }
+    finally {
+        $env:GMCP_ITEST_INNER = $innerBefore
+    }
     if ($status -eq 124) {
         Write-Host "$Label was killed by the gate: $(Get-GateKill -Log $Log)" -ForegroundColor Yellow
     }
@@ -2143,6 +2194,10 @@ try {
         }
         'itest' {
             if ($InGate) {
+                # Arguments Invoke-Itest refuses keep their own message; only a run it would start needs the gate.
+                if (-not (Get-ItestRefusal -Filters $filterClasses -Since $Since -GroupNames $groupNames -Method $Method)) {
+                    Exit-UnlessInnerRun -Verb 'itest -InGate' -Instead 'itest'
+                }
                 exit (Invoke-Itest -Filters $filterClasses -Since $Since -GroupNames $groupNames -Method $Method)
             }
             exit (Invoke-ItestRouted -Filters $filterClasses -Since $Since -GroupNames $groupNames -Method $Method -Engine $Engine)
@@ -2151,9 +2206,11 @@ try {
             exit (Invoke-ItestGroupSelection -Since $Since).Status
         }
         'itest-csharp' {
+            Exit-UnlessInnerRun -Verb 'itest-csharp' -Instead 'itest -Groups csharp'
             exit (Invoke-ItestCsharp -Filter $Filter -Method $Method)
         }
         'itest-capture' {
+            Exit-UnlessInnerRun -Verb 'itest-capture' -Instead 'itest -Groups capture'
             exit (Invoke-ItestCapture -Filter $Filter -Method $Method)
         }
         'format' {
