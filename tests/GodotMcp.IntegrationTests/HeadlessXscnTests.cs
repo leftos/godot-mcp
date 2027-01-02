@@ -50,10 +50,12 @@ public sealed class HeadlessXscnTests : IAsyncDisposable
     public async Task CreateSceneWritesAXscnAndItsUidFile()
     {
         CancellationToken cancellation = TestContext.Current.CancellationToken;
-        string project = Built();
+        string project = (await ImportedAsync(cancellation)).Directory;
 
         JsonNode created = JsonNode.Parse(await _tools.CreateSceneAsync(project, "made.xscn", cancellationToken: cancellation))!;
 
+        // The copy came built and imported, so a prep that imports it again found its state stale.
+        Assert.NotEqual("done", created["prep"]?["import"]?.GetValue<string>());
         Assert.Contains("res://made.xscn.uid", created["uidFilesWritten"]!.AsArray().Select(path => path!.GetValue<string>()));
         Assert.Equal(created["uid"]!.GetValue<string>(), File.ReadAllText(Path.Combine(project, "made.xscn.uid")).Trim());
         JsonNode tree = await TreeAsync(project, "made.xscn", cancellation);
@@ -70,7 +72,7 @@ public sealed class HeadlessXscnTests : IAsyncDisposable
     public async Task AnEditKeepsTheCommentAndTheUid()
     {
         CancellationToken cancellation = TestContext.Current.CancellationToken;
-        string project = Built();
+        string project = (await ImportedAsync(cancellation)).Directory;
         WriteScene(project, "edited.xscn", SceneUid);
 
         await _tools.SetNodePropertiesAsync(
@@ -107,7 +109,7 @@ public sealed class HeadlessXscnTests : IAsyncDisposable
     public async Task SaveAsKeepsTheCommentWithANewUid()
     {
         CancellationToken cancellation = TestContext.Current.CancellationToken;
-        string project = Built();
+        string project = (await ImportedAsync(cancellation)).Directory;
         WriteScene(project, "source.xscn", SceneUid);
         byte[] source = File.ReadAllBytes(Path.Combine(project, "source.xscn"));
 
@@ -126,7 +128,7 @@ public sealed class HeadlessXscnTests : IAsyncDisposable
     public async Task SaveAsOverAnExistingXscnTakesItsUid()
     {
         CancellationToken cancellation = TestContext.Current.CancellationToken;
-        string project = Built();
+        string project = (await ImportedAsync(cancellation)).Directory;
         WriteScene(project, "source.xscn", SceneUid);
         WriteScene(project, "target.xscn", TargetUid);
 
@@ -143,7 +145,7 @@ public sealed class HeadlessXscnTests : IAsyncDisposable
     public async Task SaveAsToATscnWritesNoComment()
     {
         CancellationToken cancellation = TestContext.Current.CancellationToken;
-        string project = Built();
+        string project = (await ImportedAsync(cancellation)).Directory;
         WriteScene(project, "source.xscn", SceneUid);
 
         JsonNode saved = JsonNode.Parse(await _tools.SaveSceneAsync(project, "source.xscn", "plain.tscn", cancellationToken: cancellation))!;
@@ -166,7 +168,7 @@ public sealed class HeadlessXscnTests : IAsyncDisposable
     public async Task SaveAsToAXscnFromATscn()
     {
         CancellationToken cancellation = TestContext.Current.CancellationToken;
-        string project = Built();
+        string project = (await ImportedAsync(cancellation)).Directory;
         File.WriteAllText(Path.Combine(project, "source.tscn"), SceneBody);
 
         JsonNode saved = JsonNode.Parse(await _tools.SaveSceneAsync(project, "source.tscn", "copy.xscn", cancellationToken: cancellation))!;
@@ -183,7 +185,7 @@ public sealed class HeadlessXscnTests : IAsyncDisposable
     public async Task ASaverFailureAfterTheCopyLeavesTheTargetAsItWas()
     {
         CancellationToken cancellation = TestContext.Current.CancellationToken;
-        string project = Built();
+        string project = (await ImportedAsync(cancellation)).Directory;
         File.WriteAllText(Path.Combine(project, "fail.xscn"), Comment + "\n[gd_scene format=3]\n\n[node name=\"FailSave\" type=\"Node2D\"]\n");
         File.WriteAllText(Path.Combine(project, "fail.xscn.uid"), SceneUid + "\n");
         WriteScene(project, "target.xscn", TargetUid);
@@ -207,7 +209,7 @@ public sealed class HeadlessXscnTests : IAsyncDisposable
     public async Task ATscnInstancesAXscn()
     {
         CancellationToken cancellation = TestContext.Current.CancellationToken;
-        string project = Built();
+        string project = (await ImportedAsync(cancellation)).Directory;
         WriteScene(project, "part.xscn", SceneUid);
         File.WriteAllText(Path.Combine(project, "host.tscn"), "[gd_scene format=3]\n\n[node name=\"Host\" type=\"Node2D\"]\n");
 
@@ -223,7 +225,7 @@ public sealed class HeadlessXscnTests : IAsyncDisposable
     public async Task ValidateChecksXscnAndXres()
     {
         CancellationToken cancellation = TestContext.Current.CancellationToken;
-        string project = Built();
+        string project = (await ImportedAsync(cancellation)).Directory;
         WriteScene(project, "good.xscn", SceneUid);
         File.WriteAllText(Path.Combine(project, "box.xres"), Comment + "\n[gd_resource type=\"Gradient\" format=3]\n\n[resource]\n");
 
@@ -244,7 +246,7 @@ public sealed class HeadlessXscnTests : IAsyncDisposable
     public async Task ValidateListsTheXscnThatAttachesACSharpTarget()
     {
         CancellationToken cancellation = TestContext.Current.CancellationToken;
-        string project = Built();
+        string project = (await ImportedAsync(cancellation)).Directory;
         File.WriteAllText(Path.Combine(project, "uses.xscn"), UsesCSharpScene);
         Git.CommitAll(project);
 
@@ -259,7 +261,7 @@ public sealed class HeadlessXscnTests : IAsyncDisposable
     public async Task ARefusedSaveAsLeavesNoFile()
     {
         CancellationToken cancellation = TestContext.Current.CancellationToken;
-        CsProbeProject probe = Track(CsProbeProject.BuiltWith(FakeXamlFormat.Sources));
+        CsProbeProject probe = await ImportedAsync(cancellation);
         File.WriteAllText(
             Path.Combine(probe.Directory, "uses.xscn"),
             Comment
@@ -336,7 +338,7 @@ public sealed class HeadlessXscnTests : IAsyncDisposable
     public async Task AFailedLoadThatLoggedErrorsCarriesNoLineOfItsOwn()
     {
         CancellationToken cancellation = TestContext.Current.CancellationToken;
-        string project = Built();
+        string project = (await ImportedAsync(cancellation)).Directory;
         File.WriteAllText(Path.Combine(project, "broken.tscn"), "not a scene\n");
 
         string validated = await _tools.ValidateAsync(project, ["broken.tscn"], cancellationToken: cancellation);
@@ -350,7 +352,7 @@ public sealed class HeadlessXscnTests : IAsyncDisposable
     public async Task AFailedLoadLogsItsErrorsOnce()
     {
         CancellationToken cancellation = TestContext.Current.CancellationToken;
-        string project = Built();
+        string project = (await ImportedAsync(cancellation)).Directory;
         File.WriteAllText(Path.Combine(project, "broken.tscn"), "not a scene\n");
 
         McpException refused = await Assert.ThrowsAsync<McpException>(() => SetSibPositionAsync(project, "broken.tscn", cancellation));
@@ -364,7 +366,7 @@ public sealed class HeadlessXscnTests : IAsyncDisposable
     public async Task AnEditOfAXscnThatLoadedWithErrorsIsRefusedAndLeavesTheFile()
     {
         CancellationToken cancellation = TestContext.Current.CancellationToken;
-        string project = Built();
+        string project = (await ImportedAsync(cancellation)).Directory;
         string scene = Path.Combine(project, "broken.xscn");
         File.WriteAllText(scene, Comment + "\n" + GoneInstanceScene);
         // Given its own .uid: the prep's import writes one for a file that has none, so its absence would test the import.
@@ -384,7 +386,7 @@ public sealed class HeadlessXscnTests : IAsyncDisposable
     public async Task SaveSceneOfAXscnThatLoadedWithErrorsIsRefused()
     {
         CancellationToken cancellation = TestContext.Current.CancellationToken;
-        string project = Built();
+        string project = (await ImportedAsync(cancellation)).Directory;
         File.WriteAllText(Path.Combine(project, "broken.xscn"), Comment + "\n" + GoneInstanceScene);
 
         await PrepareImportAsync(project, "broken.xscn", cancellation);
@@ -402,7 +404,7 @@ public sealed class HeadlessXscnTests : IAsyncDisposable
     public async Task ABatchOnAXscnThatLoadedWithErrorsIsRefusedAndWritesNothing()
     {
         CancellationToken cancellation = TestContext.Current.CancellationToken;
-        string project = Built();
+        string project = (await ImportedAsync(cancellation)).Directory;
         string scene = Path.Combine(project, "broken.xscn");
         File.WriteAllText(scene, Comment + "\n" + GoneInstanceScene);
         File.WriteAllText(scene + ".uid", SceneUid + "\n");
@@ -424,7 +426,7 @@ public sealed class HeadlessXscnTests : IAsyncDisposable
     public async Task AnEditOfATscnThatLoadedWithErrorsIsRefusedAndLeavesTheFile()
     {
         CancellationToken cancellation = TestContext.Current.CancellationToken;
-        string project = Built();
+        string project = (await ImportedAsync(cancellation)).Directory;
         string scene = Path.Combine(project, "broken.tscn");
         File.WriteAllText(scene, GoneInstanceScene);
         byte[] before = File.ReadAllBytes(scene);
@@ -499,10 +501,9 @@ public sealed class HeadlessXscnTests : IAsyncDisposable
     public async Task StampUidsWritesTheUidFileAHandWrittenXscnLacks()
     {
         CancellationToken cancellation = TestContext.Current.CancellationToken;
-        string project = Built();
-        // Imported first, as a project the editor has opened: stamp_uids' own run prepares nothing, so only this scan registers
-        // the addon's saver for .xscn. The scenes are written after it, so the scan gives neither of them a sidecar.
-        await RunGodotAsync(project, ["--import"], cancellation);
+        string project = (await ImportedAsync(cancellation)).Directory;
+        // stamp_uids' own run prepares nothing, so only the import the copy came with registers the addon's saver for .xscn. The
+        // scenes are written after it, so its scan gave neither of them a sidecar.
         File.WriteAllText(Path.Combine(project, "hand.xscn"), SceneText);
         WriteScene(project, "kept.xscn", SceneUid);
 
@@ -525,8 +526,9 @@ public sealed class HeadlessXscnTests : IAsyncDisposable
         Assert.Null(again["uidFilesWritten"]);
     }
 
-    /// <summary>A built CsProbe copy with the fake format's sources, never imported.</summary>
-    private string Built() => Track(CsProbeProject.BuiltWith(FakeXamlFormat.Sources)).Directory;
+    /// <summary>A CsProbe copy with the fake format's sources, built and then imported, as a project the editor has opened.</summary>
+    private async Task<CsProbeProject> ImportedAsync(CancellationToken cancellation) =>
+        Track(await CsProbeProject.ImportedWithAsync(FakeXamlFormat.Sources, cancellation));
 
     /// <summary>A committed CsProbe copy with the fake format's sources and a scene.xscn, nothing built.</summary>
     private string Unbuilt()

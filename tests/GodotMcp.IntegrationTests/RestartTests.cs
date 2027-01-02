@@ -109,7 +109,7 @@ public sealed class RestartTests : IAsyncDisposable
     {
         CancellationToken cancellation = TestContext.Current.CancellationToken;
         ProbeProject probe = Track(new ProbeProject());
-        string target = await PrepTests.ImportIconThenDeleteGodotFolderAsync(probe.Directory, cancellation);
+        string target = await ImportedIcon.CopyWithoutImportedFileAsync(probe.Directory, cancellation);
         LaunchRequest unprepared = new(probe.Directory, null, [], [], true, false, Prepare: false);
         LaunchResult first = await _harness.Sessions.LaunchAsync(unprepared, "first", cancellation);
         await _harness.Sessions.LaunchAsync(unprepared, "second", cancellation);

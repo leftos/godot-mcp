@@ -5,7 +5,7 @@ using GodotMcp.TestSupport;
 namespace GodotMcp.IntegrationTests.Fixtures;
 
 /// <summary>
-/// One quiet, prepared CsProbe run shared by a test class: the CsProbe copied and built once, launched once, and a
+/// One quiet, prepared CsProbe run shared by a test class: a copy of the CsProbe built once per test process, launched once, and a
 /// <see cref="CSharpBridge"/> whose helper copies go to a cache folder of the fixture's own, deleted with it, so the
 /// user's real cache is never pruned. A derived fixture adds project settings to the copy before the launch.
 /// </summary>
@@ -28,7 +28,7 @@ public class SharedCsProbeSession : IAsyncLifetime
     protected virtual string AddedSettings => string.Empty;
 
     /// <summary>The copy the game runs from: the fixture, built; a derived fixture may change its sources instead.</summary>
-    protected virtual CsProbeProject CreateProbe() => new();
+    protected virtual CsProbeProject CreateProbe() => CsProbeProject.BuiltWith(CsProbeProject.NoExtraSources);
 
     public async ValueTask InitializeAsync()
     {

@@ -1,6 +1,5 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using System.Text.RegularExpressions;
 using GodotMcp.IntegrationTests.Fixtures;
 using GodotMcp.Server.Session;
 using GodotMcp.Server.Tools;
@@ -14,15 +13,12 @@ namespace GodotMcp.IntegrationTests;
 /// run_project's prep against the real dotnet and Godot: an unbuilt CsProbe copy built before its run, a broken source
 /// refusing the launch, prepare "never", and a Godot import run when imported files are missing.
 /// </summary>
-public sealed partial class PrepTests : IAsyncDisposable
+public sealed class PrepTests : IAsyncDisposable
 {
     // A hang guard: it also covers the class's reset, which can relaunch the game, and each call's own allowances.
     private const int BuildTestTimeoutMs = TestTimeouts.OwnLaunchMs;
 
-    // A 1 x 1 PNG, so an import has something to import.
-    private const string OnePixelPng = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
-
-    // Another valid 1 x 1 PNG, a red pixel, whose bytes differ from OnePixelPng's.
+    // Another valid 1 x 1 PNG, a red pixel, whose bytes differ from ImportedIcon.OnePixelPng's.
     private const string RedPixelPng = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
 
     // A prep wrapper taking {log}, then "--", then the command: it notes the command's program, runs the command with its
@@ -245,7 +241,7 @@ public sealed partial class PrepTests : IAsyncDisposable
     {
         CancellationToken cancellation = TestContext.Current.CancellationToken;
         ProbeProject probe = Track(new ProbeProject());
-        string target = await ImportIconThenDeleteGodotFolderAsync(probe.Directory, cancellation);
+        string target = await ImportedIcon.CopyWithoutImportedFileAsync(probe.Directory, cancellation);
 
         LaunchResult launched = await LaunchAsync(probe.Directory, prepare: true, cancellation);
 
@@ -262,7 +258,7 @@ public sealed partial class PrepTests : IAsyncDisposable
         CancellationToken cancellation = TestContext.Current.CancellationToken;
         ProbeProject probe = Track(new ProbeProject());
         string source = Path.Combine(probe.Directory, "fresh.png");
-        File.WriteAllBytes(source, Convert.FromBase64String(OnePixelPng));
+        File.WriteAllBytes(source, Convert.FromBase64String(ImportedIcon.OnePixelPng));
 
         LaunchResult launched = await LaunchAsync(probe.Directory, prepare: true, cancellation);
 
@@ -290,7 +286,7 @@ public sealed partial class PrepTests : IAsyncDisposable
     {
         CancellationToken cancellation = TestContext.Current.CancellationToken;
         ProbeProject probe = Track(new ProbeProject());
-        await ImportIconAsync(probe.Directory, cancellation);
+        await ImportedIcon.CopyImportedAsync(probe.Directory, cancellation);
         string changed = Path.Combine(probe.Directory, "icon.png");
         File.WriteAllBytes(changed, Convert.FromBase64String(RedPixelPng));
         File.SetLastWriteTimeUtc(changed, DateTime.UtcNow.AddSeconds(5));
@@ -305,7 +301,7 @@ public sealed partial class PrepTests : IAsyncDisposable
     {
         CancellationToken cancellation = TestContext.Current.CancellationToken;
         ProbeProject probe = Track(new ProbeProject());
-        string target = await ImportIconThenDeleteGodotFolderAsync(probe.Directory, cancellation);
+        string target = await ImportedIcon.CopyWithoutImportedFileAsync(probe.Directory, cancellation);
         File.Copy(Path.Combine(probe.Directory, "icon.png"), Path.Combine(probe.Directory, "copied.png"));
 
         LaunchResult launched = await LaunchAsync(probe.Directory, prepare: true, cancellation);
@@ -323,7 +319,7 @@ public sealed partial class PrepTests : IAsyncDisposable
     {
         CancellationToken cancellation = TestContext.Current.CancellationToken;
         ProbeProject probe = Track(new ProbeProject());
-        await ImportIconThenDeleteGodotFolderAsync(probe.Directory, cancellation);
+        await ImportedIcon.CopyWithoutImportedFileAsync(probe.Directory, cancellation);
         File.WriteAllText(Path.Combine(probe.Directory, "fresh.gd"), "extends Node\n");
 
         LaunchResult launched = await LaunchAsync(probe.Directory, prepare: true, cancellation);
@@ -349,7 +345,7 @@ public sealed partial class PrepTests : IAsyncDisposable
     {
         CancellationToken cancellation = TestContext.Current.CancellationToken;
         ProbeProject probe = Track(new ProbeProject());
-        await ImportIconAsync(probe.Directory, cancellation);
+        await ImportedIcon.CopyImportedAsync(probe.Directory, cancellation);
         Assert.Equal("not-needed", (await LaunchAsync(probe.Directory, prepare: true, cancellation)).Prep.Import);
         await _harness.Sessions.StopAsync(null, cancellation);
 
@@ -370,7 +366,7 @@ public sealed partial class PrepTests : IAsyncDisposable
     {
         CancellationToken cancellation = TestContext.Current.CancellationToken;
         ProbeProject probe = Track(new ProbeProject());
-        await ImportIconThenDeleteGodotFolderAsync(probe.Directory, cancellation);
+        await ImportedIcon.CopyWithoutImportedFileAsync(probe.Directory, cancellation);
         await _harness.Sessions.LaunchAsync(Request(probe.Directory, prepare: false), "first", cancellation);
 
         SessionException refused = await Assert.ThrowsAsync<SessionException>(() =>
@@ -390,7 +386,7 @@ public sealed partial class PrepTests : IAsyncDisposable
     {
         CancellationToken cancellation = TestContext.Current.CancellationToken;
         ProbeProject probe = Track(new ProbeProject());
-        string target = await ImportIconThenDeleteGodotFolderAsync(probe.Directory, cancellation);
+        string target = await ImportedIcon.CopyWithoutImportedFileAsync(probe.Directory, cancellation);
 
         // Both are reserved, and so starting, before either prep runs: the second waits on the folder's lock, not refused.
         Task<LaunchResult> first = _harness.Sessions.LaunchAsync(Request(probe.Directory, prepare: true), "first", cancellation);
@@ -406,7 +402,7 @@ public sealed partial class PrepTests : IAsyncDisposable
     {
         CancellationToken cancellation = TestContext.Current.CancellationToken;
         CsProbeProject csProbe = Track(CsProbeProject.Unbuilt());
-        await ImportIconThenDeleteGodotFolderAsync(csProbe.Directory, cancellation);
+        await ImportedIcon.CopyWithoutImportedFileAsync(csProbe.Directory, cancellation);
         string marker = WritePrepWrapper(csProbe.Directory, RunningWrapper);
         string logFolder = Path.Combine(csProbe.Directory, ".godot", "godot-mcp");
 
@@ -452,7 +448,7 @@ public sealed partial class PrepTests : IAsyncDisposable
     {
         CancellationToken cancellation = TestContext.Current.CancellationToken;
         ProbeProject probe = Track(new ProbeProject());
-        await ImportIconThenDeleteGodotFolderAsync(probe.Directory, cancellation);
+        await ImportedIcon.CopyWithoutImportedFileAsync(probe.Directory, cancellation);
         WritePrepWrapper(probe.Directory, UidWritingStoppingWrapper);
 
         SessionException refused = await Assert.ThrowsAsync<SessionException>(() => LaunchAsync(probe.Directory, prepare: true, cancellation));
@@ -467,7 +463,7 @@ public sealed partial class PrepTests : IAsyncDisposable
     {
         CancellationToken cancellation = TestContext.Current.CancellationToken;
         ProbeProject probe = Track(new ProbeProject());
-        await ImportIconThenDeleteGodotFolderAsync(probe.Directory, cancellation);
+        await ImportedIcon.CopyWithoutImportedFileAsync(probe.Directory, cancellation);
         string marker = WritePrepWrapper(probe.Directory, MarkerFailingWrapper);
         string logFolder = Path.Combine(probe.Directory, ".godot", "godot-mcp");
 
@@ -486,7 +482,7 @@ public sealed partial class PrepTests : IAsyncDisposable
     {
         CancellationToken cancellation = TestContext.Current.CancellationToken;
         ProbeProject probe = Track(new ProbeProject());
-        await ImportIconThenDeleteGodotFolderAsync(probe.Directory, cancellation);
+        await ImportedIcon.CopyWithoutImportedFileAsync(probe.Directory, cancellation);
         WritePrepWrapper(probe.Directory, GodotFailingWrapper);
 
         SessionException refused = await Assert.ThrowsAsync<SessionException>(() => LaunchAsync(probe.Directory, prepare: true, cancellation));
@@ -605,37 +601,6 @@ public sealed partial class PrepTests : IAsyncDisposable
         return Path.Combine(project, "prep-wrapper-ran.txt");
     }
 
-    /// <summary>Adds a PNG and imports it with Godot the way the editor would; returns the file the import wrote.</summary>
-    internal static async Task<string> ImportIconAsync(string project, CancellationToken cancellation)
-    {
-        File.WriteAllBytes(Path.Combine(project, "icon.png"), Convert.FromBase64String(OnePixelPng));
-        string log = Path.Combine(Path.GetTempPath(), "godot-mcp-tests", $"import-{Guid.NewGuid():N}.log");
-        ToolProcessRequest import = new(
-            Installation.FindGodot(),
-            ["--headless", "--path", project, "--import"],
-            project,
-            log,
-            TimeSpan.FromSeconds(60)
-        );
-        ToolProcessResult imported = await ToolProcess.RunAsync(import, NullLogger.Instance, cancellation);
-        File.Delete(log);
-        Assert.Equal(0, imported.ExitCode);
-        string sidecar = File.ReadAllText(Path.Combine(project, "icon.png.import"));
-        Match dest = DestFile().Match(sidecar);
-        Assert.True(dest.Success, $"no dest_files in icon.png.import:\n{sidecar}");
-        string target = Path.Combine(project, dest.Groups[1].Value);
-        Assert.True(File.Exists(target));
-        return target;
-    }
-
-    /// <summary>Adds a PNG, imports it with Godot the way the editor would, then deletes .godot/; returns the import's target.</summary>
-    internal static async Task<string> ImportIconThenDeleteGodotFolderAsync(string project, CancellationToken cancellation)
-    {
-        string target = await ImportIconAsync(project, cancellation);
-        Directory.Delete(Path.Combine(project, ".godot"), recursive: true);
-        return target;
-    }
-
     private T Track<T>(T project)
         where T : IDisposable
     {
@@ -654,7 +619,4 @@ public sealed partial class PrepTests : IAsyncDisposable
         string json = await _tools.CallMethodAsync(node, method, args, cancellationToken: TestContext.Current.CancellationToken);
         return JsonNode.Parse(json)!;
     }
-
-    [GeneratedRegex("dest_files=\\[\"res://([^\"]+)\"")]
-    private static partial Regex DestFile();
 }

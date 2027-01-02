@@ -23,6 +23,9 @@ public sealed class CsProbeProject : IDisposable
 
     // One built template per distinct set of extra sources, keyed by their names and contents, built once per test process.
     private static readonly ConcurrentDictionary<string, Lazy<string>> Templates = new(StringComparer.Ordinal);
+
+    // One template per set of extra sources BuiltWith knows, imported as well, once per test process.
+    private static readonly ConcurrentDictionary<string, Lazy<Task<string>>> ImportedTemplates = new(StringComparer.Ordinal);
     private static readonly Lazy<TempDirectory> TemplateRoot = new(CreateTemplateRoot);
     private static readonly Lazy<string> FixtureFolder = new(ResolveFixtureFolder);
     private static int _templateCount;
@@ -74,12 +77,25 @@ public sealed class CsProbeProject : IDisposable
     /// </summary>
     public static CsProbeProject BuiltWith(IReadOnlyDictionary<string, string> extraSources)
     {
-        string key = string.Join(
-            '\0',
-            extraSources.OrderBy(source => source.Key, StringComparer.Ordinal).Select(source => source.Key + '\0' + source.Value)
-        );
-        string template = Templates.GetOrAdd(key, _ => new Lazy<string>(() => BuildTemplate(extraSources))).Value;
+        string template = Templates.GetOrAdd(KeyOf(extraSources), _ => new Lazy<string>(() => BuildTemplate(extraSources))).Value;
         return new CsProbeProject(template, extraSources.Keys);
+    }
+
+    /// <summary>
+    /// A copy as <see cref="BuiltWith"/> makes it, with what a Godot import of the built project leaves as well: the
+    /// <c>.uid</c> files and <c>.godot/</c>'s class cache, uid cache and import state, times kept, so the prep finds no import
+    /// due until a test adds a file that needs one. Each distinct set of sources is imported once per test process.
+    /// </summary>
+    public static async Task<CsProbeProject> ImportedWithAsync(IReadOnlyDictionary<string, string> extraSources, CancellationToken cancellation)
+    {
+        Lazy<Task<string>> imported = ImportedTemplates.GetOrAdd(
+            KeyOf(extraSources),
+            _ => new Lazy<Task<string>>(() => ImportTemplateAsync(extraSources))
+        );
+        string template = await imported.Value.WaitAsync(cancellation);
+        CsProbeProject copy = BuiltWith(extraSources);
+        GodotImport.CopyState(template, copy.Directory);
+        return copy;
     }
 
     public string SourcePath(string fileName) => Path.Combine(Directory, fileName);
@@ -182,6 +198,21 @@ public sealed class CsProbeProject : IDisposable
         Build(Path.Combine(directory, ProjectName + ".csproj"));
         return directory;
     }
+
+    /// <summary>
+    /// A built copy of its own, deleted when the test process exits, imported after its build so that the class cache names the
+    /// assembly's classes and is no older than it.
+    /// </summary>
+    private static async Task<string> ImportTemplateAsync(IReadOnlyDictionary<string, string> extraSources)
+    {
+        CsProbeProject template = BuiltWith(extraSources);
+        AppDomain.CurrentDomain.ProcessExit += (_, _) => template.Dispose();
+        await GodotImport.RunAsync(template.Directory);
+        return template.Directory;
+    }
+
+    private static string KeyOf(IReadOnlyDictionary<string, string> extraSources) =>
+        string.Join('\0', extraSources.OrderBy(source => source.Key, StringComparer.Ordinal).Select(source => source.Key + '\0' + source.Value));
 
     /// <summary>The folder the templates live in, deleted when the test process exits.</summary>
     private static TempDirectory CreateTemplateRoot()
