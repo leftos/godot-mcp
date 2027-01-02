@@ -562,7 +562,7 @@ public sealed class RuntimeReadTests(SharedProbeSession shared) : IAsyncLifetime
         Assert.True(
             await Poll.UntilAsync(
                 () => _tools.GetErrors(_shared.ErrorCursor).Contains("from a thread", StringComparison.Ordinal),
-                TimeSpan.FromSeconds(1),
+                Poll.HangGuard,
                 cancellation
             ),
             _tools.GetErrors(_shared.ErrorCursor)

@@ -121,7 +121,7 @@ public sealed class QuietTests : IAsyncDisposable
         {
             // The window check of the quiet test below can see a Godot window: a not-quiet one is on the caller's desktop.
             int game = _harness.Sessions.Resolve(null).GameProcessId!.Value;
-            Assert.True(await Poll.UntilAsync(() => WindowOwners(visibleOnly: true).Contains(game), TimeSpan.FromSeconds(5), cancellation));
+            Assert.True(await Poll.UntilAsync(() => WindowOwners(visibleOnly: true).Contains(game), Poll.HangGuard, cancellation));
         }
     }
 

@@ -279,7 +279,7 @@ public sealed class SessionLifecycleTests : IAsyncDisposable
             game.Kill();
         }
 
-        bool ended = await Poll.UntilAsync(() => _harness.Sessions.List(includeStopped: false).Count == 0, TimeSpan.FromSeconds(10), cancellation);
+        bool ended = await Poll.UntilAsync(() => _harness.Sessions.List(includeStopped: false).Count == 0, Poll.HangGuard, cancellation);
         JsonNode stopped = JsonNode.Parse(await project.StopProjectAsync(cancellationToken: cancellation))!;
         int? gameExitCode = stopped["gameExitCode"]?.GetValue<int>();
 
@@ -380,7 +380,7 @@ public sealed class SessionLifecycleTests : IAsyncDisposable
     private Task<bool> StdoutContainsAsync(string line) =>
         Poll.UntilAsync(
             () => _harness.Sessions.GetDebugOutput(null, GodotRun.OutputCapacity, null).Stdout.Contains(line),
-            TimeSpan.FromSeconds(10),
+            Poll.HangGuard,
             TestContext.Current.CancellationToken
         );
 }

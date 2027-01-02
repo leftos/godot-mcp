@@ -240,11 +240,7 @@ public sealed class RestartTests : IAsyncDisposable
         ProbeProject probe = Track(new ProbeProject());
         LaunchResult launched = await LaunchAsync(probe.Directory, cancellation);
         await _runtime.RunScriptAsync(QuitSoonScript, 10_000, cancellationToken: cancellation);
-        bool ended = await Poll.UntilAsync(
-            () => !Assert.Single(_harness.Sessions.List(includeStopped: true)).Live,
-            TimeSpan.FromSeconds(10),
-            cancellation
-        );
+        bool ended = await Poll.UntilAsync(() => !Assert.Single(_harness.Sessions.List(includeStopped: true)).Live, Poll.HangGuard, cancellation);
         await Task.Delay(TimeSpan.FromSeconds(1), cancellation);
 
         JsonNode restarted = await RestartAsync(null, cancellation);
@@ -267,7 +263,7 @@ public sealed class RestartTests : IAsyncDisposable
         CancellationToken cancellation = TestContext.Current.CancellationToken;
         ProbeProject probe = Track(new ProbeProject());
         Task<string> attach = _project.AttachProjectAsync(probe.Directory, AttachWaitSeconds, cancellationToken: cancellation);
-        Assert.True(await Poll.UntilAsync(() => File.Exists(AttachFile.PathIn(probe.Directory)), TimeSpan.FromSeconds(10), cancellation));
+        Assert.True(await Poll.UntilAsync(() => File.Exists(AttachFile.PathIn(probe.Directory)), Poll.HangGuard, cancellation));
         StartGame(probe.Directory);
         await attach;
 

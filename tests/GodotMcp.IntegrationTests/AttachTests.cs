@@ -43,7 +43,7 @@ public sealed class AttachTests : IAsyncDisposable
         CancellationToken cancellation = TestContext.Current.CancellationToken;
 
         Task<string> attach = _project.AttachProjectAsync(_probe.Directory, AttachWaitSeconds, cancellationToken: cancellation);
-        Assert.True(await Poll.UntilAsync(() => File.Exists(AttachFilePath), TimeSpan.FromSeconds(10), cancellation));
+        Assert.True(await Poll.UntilAsync(() => File.Exists(AttachFilePath), Poll.HangGuard, cancellation));
         using HandStartedProcess started = StartGame();
         JsonNode attached = JsonNode.Parse(await started.OrGoneAsync(attach))!;
         bool attachFileLeft = File.Exists(AttachFilePath);
@@ -90,7 +90,7 @@ public sealed class AttachTests : IAsyncDisposable
         CancellationToken cancellation = TestContext.Current.CancellationToken;
 
         Task<string> attach = _project.AttachProjectAsync(_probe.Directory, AttachWaitSeconds, cancellationToken: cancellation);
-        Assert.True(await Poll.UntilAsync(() => File.Exists(AttachFilePath), TimeSpan.FromSeconds(10), cancellation));
+        Assert.True(await Poll.UntilAsync(() => File.Exists(AttachFilePath), Poll.HangGuard, cancellation));
         using HandStartedProcess started = StartGame();
         await started.OrGoneAsync(attach);
         var game = Process.GetProcessById((await RunAsync("return OS.get_process_id()")).GetValue<int>());
@@ -119,7 +119,7 @@ public sealed class AttachTests : IAsyncDisposable
             new AttachOptions(Quiet: true),
             cancellationToken: cancellation
         );
-        Assert.True(await Poll.UntilAsync(() => File.Exists(AttachFilePath), TimeSpan.FromSeconds(10), cancellation));
+        Assert.True(await Poll.UntilAsync(() => File.Exists(AttachFilePath), Poll.HangGuard, cancellation));
         using HandStartedProcess started = StartGame();
         JsonNode attached = JsonNode.Parse(await started.OrGoneAsync(attach))!;
         JsonNode state = await RunAsync(
@@ -157,7 +157,7 @@ public sealed class AttachTests : IAsyncDisposable
         CancellationToken cancellation = TestContext.Current.CancellationToken;
 
         Task<string> attach = _project.AttachProjectAsync(_probe.Directory, AttachWaitSeconds, cancellationToken: cancellation);
-        Assert.True(await Poll.UntilAsync(() => File.Exists(AttachFilePath), TimeSpan.FromSeconds(10), cancellation));
+        Assert.True(await Poll.UntilAsync(() => File.Exists(AttachFilePath), Poll.HangGuard, cancellation));
         using HandStartedProcess started = StartGame();
         await started.OrGoneAsync(attach);
         JsonNode result = await RunForResultAsync("push_error(\"attached probe error\")\n\treturn OS.get_process_id()");
@@ -177,7 +177,7 @@ public sealed class AttachTests : IAsyncDisposable
         CancellationToken cancellation = TestContext.Current.CancellationToken;
 
         Task<string> attach = _project.AttachProjectAsync(_probe.Directory, AttachWaitSeconds, cancellationToken: cancellation);
-        Assert.True(await Poll.UntilAsync(() => File.Exists(AttachFilePath), TimeSpan.FromSeconds(10), cancellation));
+        Assert.True(await Poll.UntilAsync(() => File.Exists(AttachFilePath), Poll.HangGuard, cancellation));
         using HandStartedProcess started = StartGame();
         await started.OrGoneAsync(attach);
         var game = Process.GetProcessById((await RunAsync("return OS.get_process_id()")).GetValue<int>());
@@ -190,7 +190,7 @@ public sealed class AttachTests : IAsyncDisposable
         game.Kill();
         await game.WaitForExitAsync(cancellation);
         // The store is cleared just after the session sees the connection end, so the wait is for both.
-        _ = await Poll.UntilAsync(() => !session.HasGame && session.Snapshots.Find(before) is null, TimeSpan.FromSeconds(10), cancellation);
+        _ = await Poll.UntilAsync(() => !session.HasGame && session.Snapshots.Find(before) is null, Poll.HangGuard, cancellation);
 
         McpException refused = await Assert.ThrowsAsync<McpException>(() =>
             _runtime.DiffSnapshotsAsync(before, after, cancellationToken: cancellation)
