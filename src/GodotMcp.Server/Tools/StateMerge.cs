@@ -16,7 +16,7 @@ internal static class StateMerge
     /// <summary>The characters of JSON the nodes' entries may take; the entries after the one that crosses it are omitted.</summary>
     internal const int MaxNodesLength = 40_000;
 
-    /// <summary>The most paths omitted names; its count is whole.</summary>
+    /// <summary>The most paths get_game_state's result names in omitted, which <see cref="CapOmitted"/> cuts to; the count is whole.</summary>
     internal const int MaxOmittedPaths = 20;
 
     internal const string EmptyHint =
@@ -254,8 +254,8 @@ internal static class StateMerge
     }
 
     /// <summary>
-    /// {count, paths}: the nodes the budget moved, then the bridge's omitted past maxNodes (which come later in tree order), the
-    /// first <see cref="MaxOmittedPaths"/> paths named; null when neither left a node out.
+    /// {count, paths}: the nodes the budget moved, then the bridge's omitted past maxNodes (which come later in tree order), every
+    /// path named, uncapped (<see cref="CapOmitted"/> caps a result's); null when neither left a node out.
     /// </summary>
     internal static JsonObject? Omitted(IReadOnlyList<string> moved, JsonObject? fromBridge)
     {
@@ -267,8 +267,24 @@ internal static class StateMerge
         }
 
         IEnumerable<string> bridgePaths = (fromBridge?["paths"] as JsonArray ?? []).Select(path => path?.ToString() ?? string.Empty);
-        JsonArray paths = [.. moved.Concat(bridgePaths).Take(MaxOmittedPaths).Select(path => (JsonNode)path)];
+        JsonArray paths = [.. moved.Concat(bridgePaths).Select(path => (JsonNode)path)];
         return new JsonObject { ["count"] = count, ["paths"] = paths };
+    }
+
+    /// <summary>
+    /// Cuts a result's omitted paths to the first <see cref="MaxOmittedPaths"/>, its count left whole; nothing without omitted.
+    /// </summary>
+    internal static void CapOmitted(JsonObject result)
+    {
+        if (result["omitted"]?["paths"] is not JsonArray paths)
+        {
+            return;
+        }
+
+        while (paths.Count > MaxOmittedPaths)
+        {
+            paths.RemoveAt(paths.Count - 1);
+        }
     }
 
     /// <summary>A count the bridge wrote as a JSON number; 0 when it is absent or not a number.</summary>

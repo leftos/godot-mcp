@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using System.Text.Json.Nodes;
 
 namespace GodotMcp.Server.Session;
@@ -35,6 +36,9 @@ internal sealed record Snapshot(SnapshotKind Kind, string? Node, int MaxNodes, J
 
     /// <summary>A state read's most characters of JSON one node's state keeps before it is cut to a preview.</summary>
     public int MaxStateLength { get; init; }
+
+    /// <summary>The paths of the nodes a state read left out; empty when it read every one, and for a subtree.</summary>
+    public IReadOnlySet<string> Omitted { get; init; } = FrozenSet<string>.Empty;
 }
 
 /// <summary>

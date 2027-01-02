@@ -289,6 +289,42 @@ public sealed class StateTests : IAsyncLifetime, IClassFixture<SharedProbeSessio
     }
 
     [Fact(Timeout = TestTimeoutMs)]
+    public async Task ANodeLeftOutOfOneKeptReadIsNotCompared()
+    {
+        CancellationToken cancellation = TestContext.Current.CancellationToken;
+        await MarkAsync(cancellation, ("Main", "Hud", SeatSource), ("Main", "Plain", PlainSource));
+        string whole = (await ReadAsync(cancellation, options: new StateOptions(Keep: true)))["stateId"]!.GetValue<string>();
+        string cut = (await ReadAsync(cancellation, options: new StateOptions(MaxNodes: 1, Keep: true)))["stateId"]!.GetValue<string>();
+
+        JsonObject diff = JsonNode.Parse(await _tools.DiffSnapshotsAsync(whole, cut, cancellationToken: cancellation))!.AsObject();
+
+        Assert.Equal("""["/root/Main/Plain"]""", diff["notCompared"]?.ToJsonString());
+        Assert.Equal(0, diff["removedCount"]!.GetValue<int>());
+    }
+
+    [Fact(Timeout = TestTimeoutMs)]
+    public async Task ARemovedNodeIsReportedWhenManyAreLeftOut()
+    {
+        CancellationToken cancellation = TestContext.Current.CancellationToken;
+        await MarkAsync(cancellation, [.. Enumerable.Range(0, 25).Select(index => ("Main", $"N{index}", StateSource))]);
+        JsonObject kept = await ReadAsync(cancellation, options: new StateOptions(MaxNodes: 3, Keep: true));
+        string free =
+            "extends RefCounted\n\n\nfunc execute(scene_tree: SceneTree) -> Variant:\n"
+            + "\tscene_tree.root.get_node(\"Main/N1\").free()\n\treturn true\n";
+        JsonNode freed = JsonNode.Parse(await _tools.RunScriptAsync(free, ScriptTimeoutMs, cancellationToken: cancellation))!;
+        Assert.True(freed["value"]?.GetValue<bool>() == true, freed.ToJsonString());
+
+        string stateId = kept["stateId"]!.GetValue<string>();
+        JsonObject diff = JsonNode.Parse(await _tools.DiffSnapshotsAsync(stateId, cancellationToken: cancellation))!.AsObject();
+
+        Assert.Equal(20, kept["omitted"]!["paths"]!.AsArray().Count);
+        Assert.Equal(22, kept["omitted"]!["count"]!.GetValue<int>());
+        Assert.Equal("""["/root/Main/N1"]""", diff["removed"]!.ToJsonString());
+        Assert.Equal("""["/root/Main/N3"]""", diff["notCompared"]?.ToJsonString());
+        Assert.Equal(0, diff["addedCount"]!.GetValue<int>());
+    }
+
+    [Fact(Timeout = TestTimeoutMs)]
     public async Task AKeptReadAgainstASubtreeSnapshotIsRefusedNamingBothKinds()
     {
         CancellationToken cancellation = TestContext.Current.CancellationToken;

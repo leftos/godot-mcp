@@ -116,6 +116,18 @@ public sealed class StateFlattenTests
         Assert.Equal("{}", Text(StateFlatten.Nodes(empty)));
     }
 
+    [Fact]
+    public void OmittedReadsTheNamedPaths()
+    {
+        JsonObject result = Result();
+        result["omitted"] = new JsonObject { ["count"] = 25, ["paths"] = new JsonArray("/root/A", "/root/B") };
+
+        Assert.Equal(["/root/A", "/root/B"], StateFlatten.Omitted(result).Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public void AReadThatLeftNothingOutNamesNoPath() => Assert.Empty(StateFlatten.Omitted(Result()));
+
     /// <summary>The leaves of one node whose state is <paramref name="stateJson"/>, as JSON.</summary>
     private static string Leaves(string stateJson)
     {

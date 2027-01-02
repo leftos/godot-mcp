@@ -63,6 +63,9 @@ internal sealed partial class RuntimeTools
             shaped["stateId"] = game.Snapshots.Add(KeptState(request, shaped));
         }
 
+        // After the kept read is built: it holds every left-out path, the result names the first few.
+        StateMerge.CapOmitted(shaped);
+
         return ErrorReport.AddTo(shaped, errors).ToJsonString();
     }
 
@@ -90,6 +93,7 @@ internal sealed partial class RuntimeTools
             Keys = request.Keys,
             MaxDepth = request.MaxDepth,
             MaxStateLength = request.MaxStateLength,
+            Omitted = StateFlatten.Omitted(shaped),
         };
 
     /// <summary>

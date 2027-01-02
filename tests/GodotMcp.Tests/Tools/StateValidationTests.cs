@@ -86,6 +86,17 @@ public sealed class StateValidationTests : IDisposable
         Assert.Equal(123, kept.MaxStateLength);
     }
 
+    [Fact]
+    public void AKeptReadKeepsTheLeftOutPaths()
+    {
+        RuntimeTools.StateRequest request = RuntimeTools.CheckStateRequest(null, new StateOptions(MaxNodes: 1));
+        JsonObject omitted = new() { ["count"] = 3, ["paths"] = new JsonArray("/root/A") };
+
+        Snapshot kept = RuntimeTools.KeptState(request, new JsonObject { ["nodes"] = new JsonArray(), ["omitted"] = omitted });
+
+        Assert.Equal(["/root/A"], kept.Omitted);
+    }
+
     [Theory]
     [InlineData("")]
     [InlineData("  ")]

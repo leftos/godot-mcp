@@ -60,8 +60,10 @@ internal sealed partial class RuntimeTools
             + "a state read's properties are the leaves of each node's state by dotted path (seats[1].hp; $ for a state that "
             + "is not a Dictionary or Array with entries), or error for a node whose read failed. Returns {added, removed, "
             + "changed: [{node, property, before, after}], addedCount, removedCount, changedCount}: added and removed are "
-            + "paths, and each list holds at most 200 entries while the counts are full. Values compare as JSON, numbers "
-            + "within 1e-6; a property only one side has leaves the other side's value out."
+            + "paths, and each list holds at most 200 entries while the counts are full. A node that only one of two state reads "
+            + "holds, and that the other left out past its budget or maxNodes, is listed in notCompared (with "
+            + "notComparedCount) rather than as added or removed. Values compare as JSON, numbers within 1e-6; a property only one "
+            + "side has leaves the other side's value out."
     )]
     public async Task<string> DiffSnapshotsAsync(
         [Description("The earlier snapshot's id: a snapshotId snapshot_subtree returned or a stateId get_game_state returned.")] string beforeId,
@@ -87,11 +89,11 @@ internal sealed partial class RuntimeTools
         {
             Snapshot after = HeldSnapshot(target, afterId);
             CheckSameKind(beforeId, before.Kind, afterId, after.Kind);
-            return SnapshotDiff.Compare(before.Nodes, after.Nodes).ToJsonString();
+            return SnapshotDiff.Compare(before, after).ToJsonString();
         }
 
-        (JsonObject live, IReadOnlyList<ErrorEntry> errors) = await RetakeAsync(target, before, cancellationToken);
-        return ErrorReport.AddTo(SnapshotDiff.Compare(before.Nodes, live), errors).ToJsonString();
+        (Snapshot live, IReadOnlyList<ErrorEntry> errors) = await RetakeAsync(target, before, cancellationToken);
+        return ErrorReport.AddTo(SnapshotDiff.Compare(before, live), errors).ToJsonString();
     }
 
     /// <exception cref="McpException">The two snapshots are of different kinds.</exception>
@@ -106,10 +108,10 @@ internal sealed partial class RuntimeTools
     private static string KindName(SnapshotKind kind) => kind == SnapshotKind.State ? "a state read (get_game_state)" : "a subtree snapshot";
 
     /// <summary>
-    /// The live game's nodes, taken as <paramref name="before"/> was: a subtree captured again, or a state read repeated with its
-    /// options, through get_game_state's own read, and flattened.
+    /// The live game, taken as <paramref name="before"/> was: a subtree captured again, or a state read repeated with its
+    /// options, through get_game_state's own read, and held as a kept read is.
     /// </summary>
-    private async Task<(JsonObject Nodes, IReadOnlyList<ErrorEntry> Errors)> RetakeAsync(
+    private async Task<(Snapshot Live, IReadOnlyList<ErrorEntry> Errors)> RetakeAsync(
         GodotSession target,
         Snapshot before,
         CancellationToken cancellationToken
@@ -119,12 +121,11 @@ internal sealed partial class RuntimeTools
         {
             StateRequest reread = new(before.Node, before.Keys, before.MaxNodes, before.MaxDepth, before.MaxStateLength);
             (JsonObject shaped, IReadOnlyList<ErrorEntry> stateErrors) = await ReadStateAsync(target, reread, cancellationToken);
-            return (StateFlatten.Nodes(shaped), stateErrors);
+            return (KeptState(reread, shaped), stateErrors);
         }
 
         SnapshotRequest again = new(before.Node, before.Properties, before.Ignore, before.MaxNodes);
-        (Snapshot live, IReadOnlyList<ErrorEntry> errors) = await CaptureSnapshotAsync(target, again, cancellationToken);
-        return (live.Nodes, errors);
+        return await CaptureSnapshotAsync(target, again, cancellationToken);
     }
 
     /// <exception cref="McpException">node or a property name is empty, or maxNodes is under 1.</exception>

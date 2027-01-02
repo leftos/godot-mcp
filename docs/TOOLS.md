@@ -2265,7 +2265,7 @@ A `click` releases one frame after its press; a `drag` or a held `mouse_button` 
 
   A `null` return reads as `state: null`. The bridge's own nodes are never read. A marked node an earlier node's state method freed is skipped, still counted in `total`. A whole-tree read that finds no marked node returns an empty list and a `hint` on opting in; `snapshot_subtree` and `get_ui_elements` read an unmarked game.
 
-  A kept read is held flattened, one value per leaf of each node's state keyed by its dotted path (`seats[1].hp`; list elements `[i]`, a state that is itself a list from `[0]`), with `$` for a whole state that is a scalar, null or empty, an empty nested Dictionary or Array as one leaf `{}` or `[]`, cut marks and a preview's `valuePreview`/`valueLength` as leaves, and an errored node as the one leaf `error`; nodes in `omitted` are not held.
+  A kept read is held flattened, one value per leaf of each node's state keyed by its dotted path (`seats[1].hp`; list elements `[i]`, a state that is itself a list from `[0]`), with `$` for a whole state that is a scalar, null or empty, an empty nested Dictionary or Array as one leaf `{}` or `[]`, cut marks and a preview's `valuePreview`/`valueLength` as leaves, and an errored node as the one leaf `error`; of the nodes in `omitted` only the paths are held, every one of them.
 
   A member name holding `.` or `[` reads like a path. It shares `snapshot_subtree`'s 16 held snapshots and id sequence.
 
@@ -2282,6 +2282,10 @@ A `click` releases one frame after its press; a `drag` or a held `mouse_button` 
 
   So `get_game_state {options: {keep: true}}`, act, `diff_snapshots {beforeId}` shows what the action changed in the game's own state. Numbers compare within 1e-6, so a float that only round-trips differently is not a change.
 - **Edges:** annotated destructive, since the live re-read of a state read runs the game's state methods (game code); agents keep it in the `read` class. A subtree snapshot and a state read are refused together: `Snapshot s1 is a subtree snapshot and s2 is a state read (get_game_state); diff two of the same kind.` Elements of a list are keyed by index, so an element inserted at the head diffs as every later element changed; key a list by id in the state method where that matters.
+
+  A state read leaves nodes out past `maxNodes` or its 40000-character budget (`omitted`). A node that only one of the two reads holds, and that the other left out, is listed in `notCompared`, with the full count in `notComparedCount`, not as added or removed; both keys are there only when there is such a node.
+
+  To compare them all, keep the read with a larger `maxNodes`, or narrow it with `node` or `keys`. A node left out of both reads does not show.
 
   A property only one side has is a change whose missing side's key (`before` or `after`) is left out, not null. An id that is not held (evicted, or from a run that stopped or restarted, or an attached game that has gone) is refused with a hint to take a new one. Two ids are not checked to share a root: nodes match by relative path.
 

@@ -175,10 +175,31 @@ public sealed class StateMergeTests
         Assert.Equal(50, result["total"]!.GetValue<int>());
         JsonObject omitted = result["omitted"]!.AsObject();
         Assert.Equal(6 + 30, omitted["count"]!.GetValue<int>());
-        Assert.Equal(
-            Enumerable.Range(14, StateMerge.MaxOmittedPaths).Select(i => $"/root/Main/N{i}"),
-            omitted["paths"]!.AsArray().Select(path => path!.GetValue<string>())
-        );
+        // The six the budget moved (N14 to N19), then the bridge's twenty (N20 to N39).
+        string[] every = [.. Enumerable.Range(14, 26).Select(i => $"/root/Main/N{i}")];
+        Assert.Equal(every, omitted["paths"]!.AsArray().Select(path => path!.GetValue<string>()));
+    }
+
+    [Fact]
+    public void CappingCutsTheNamedPathsAndLeavesTheCountWholeAndAResultWithoutOmittedAsItIs()
+    {
+        string[] every = [.. Enumerable.Range(0, 26).Select(i => $"/root/Main/N{i}")];
+        JsonObject capped = new()
+        {
+            ["omitted"] = new JsonObject { ["count"] = 36, ["paths"] = new JsonArray([.. every.Select(path => (JsonNode)path)]) },
+        };
+
+        StateMerge.CapOmitted(capped);
+
+        JsonObject omitted = capped["omitted"]!.AsObject();
+        Assert.Equal(every.Take(StateMerge.MaxOmittedPaths), omitted["paths"]!.AsArray().Select(path => path!.GetValue<string>()));
+        Assert.Equal(36, omitted["count"]!.GetValue<int>());
+
+        JsonObject result = new() { ["nodes"] = new JsonArray(), ["total"] = 0 };
+
+        StateMerge.CapOmitted(result);
+
+        Assert.Equal("""{"nodes":[],"total":0}""", result.ToJsonString());
     }
 
     [Fact]

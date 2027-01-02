@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using GodotMcp.Server.Session;
 
 namespace GodotMcp.Server.Tools;
 
@@ -18,24 +19,28 @@ internal static class SnapshotDiff
     public const double Tolerance = 1e-6;
 
     /// <summary>
-    /// {added, removed, changed: [{node, property, before, after}], addedCount, removedCount, changedCount}. A property only
-    /// one side has is a change whose other side is left out.
+    /// {added, removed, changed: [{node, property, before, after}], addedCount, removedCount, changedCount, notCompared?,
+    /// notComparedCount?}. A property only one side has is a change whose other side is left out. A node only one side holds, and
+    /// that the other left out, is in notCompared rather than in added or removed.
     /// </summary>
-    public static JsonObject Compare(JsonObject before, JsonObject after)
+    public static JsonObject Compare(Snapshot before, Snapshot after)
     {
-        List<string> added = [.. after.Where(node => !before.ContainsKey(node.Key)).Select(node => node.Key)];
-        List<string> removed = [.. before.Where(node => !after.ContainsKey(node.Key)).Select(node => node.Key)];
+        JsonObject earlier = before.Nodes;
+        JsonObject later = after.Nodes;
+        List<string> notCompared = [];
+        List<string> removed = OnlyIn(earlier, after, notCompared);
+        List<string> added = OnlyIn(later, before, notCompared);
         JsonArray changed = [];
         int changedCount = 0;
-        foreach ((string path, JsonNode? beforeNode) in before)
+        foreach ((string path, JsonNode? beforeNode) in earlier)
         {
-            if (after[path] is JsonObject afterProperties && beforeNode is JsonObject beforeProperties)
+            if (later[path] is JsonObject afterProperties && beforeNode is JsonObject beforeProperties)
             {
                 changedCount += AddChanges(path, beforeProperties, afterProperties, changed);
             }
         }
 
-        return new JsonObject
+        JsonObject result = new()
         {
             ["added"] = Capped(added),
             ["removed"] = Capped(removed),
@@ -44,6 +49,13 @@ internal static class SnapshotDiff
             ["removedCount"] = removed.Count,
             ["changedCount"] = changedCount,
         };
+        if (notCompared.Count > 0)
+        {
+            result["notCompared"] = Capped(notCompared);
+            result["notComparedCount"] = notCompared.Count;
+        }
+
+        return result;
     }
 
     /// <summary>
@@ -63,6 +75,24 @@ internal static class SnapshotDiff
             JsonObject obj => wanted is JsonObject other && ObjectsEqual(obj, other),
             _ => wanted is JsonValue other && ValuesEqual(actual.AsValue(), other),
         };
+    }
+
+    /// <summary>
+    /// The paths of <paramref name="nodes"/> that <paramref name="other"/> does not hold; those it left out are added to
+    /// <paramref name="notCompared"/> instead.
+    /// </summary>
+    private static List<string> OnlyIn(JsonObject nodes, Snapshot other, List<string> notCompared)
+    {
+        List<string> only = [];
+        foreach ((string path, _) in nodes)
+        {
+            if (!other.Nodes.ContainsKey(path))
+            {
+                (other.Omitted.Contains(path) ? notCompared : only).Add(path);
+            }
+        }
+
+        return only;
     }
 
     /// <summary>Adds one node's changed properties to changed while it holds fewer than <see cref="MaxEntries"/>.</summary>

@@ -303,7 +303,7 @@ Both engines share a worktree's folder on the builder, so use a worktree per eng
 
   It also covers `snapshot_subtree`/`diff_snapshots` (a `set_property` found by a live re-diff, a child added found between two ids, the scene root and its groups by default, an unknown id and a subtree over `maxNodes` refused).
 
-  `SnapshotStoreTests`, `SnapshotDiffTests` and `SnapshotValidationTests` (unit) cover the 16-entry LRU and never-repeating ids, added, removed and changed with the 1e-6 tolerance and the 200 cap, and the argument refusals. `BatchTests.SnapshotAndDiffRunAsSteps` covers both tools as batch steps.
+  `SnapshotStoreTests`, `SnapshotDiffTests` and `SnapshotValidationTests` (unit) cover the 16-entry LRU and never-repeating ids, added, removed and changed with the 1e-6 tolerance and the 200 cap, nodes not compared because a state read left them out, and the argument refusals. `BatchTests.SnapshotAndDiffRunAsSteps` covers both tools as batch steps.
 
   `InspectionTests` also covers `describe_class` answered by the running game (an engine class, and a `class_name` script the test writes into its own project copy and launches, since one in the fixture would make every InputProbe launch import), `HeadlessTests` the headless route, and `DescribeValidationTests` (unit) its argument refusals.
 

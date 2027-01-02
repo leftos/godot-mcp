@@ -345,10 +345,10 @@ func test_max_nodes_reads_the_first_and_lists_the_rest() -> void:
 	)
 	assert_eq(result.get("total"), 25, "total counts every marked node")
 	var expected: Array = []
-	for index in range(3, 23):
+	for index in range(3, 25):
 		expected.append("/root/Game/N%d" % index)
 	assert_eq(
-		result.get("omitted"), {"count": 22, "paths": expected}, "22 left out, the first 20 named"
+		result.get("omitted"), {"count": 22, "paths": expected}, "22 left out, every one named"
 	)
 	_free(rig)
 

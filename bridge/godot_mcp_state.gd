@@ -21,8 +21,6 @@ const METHOD := "_mcp_state"
 const CSHARP_METHOD := "_McpState"
 const DEFAULT_MAX_NODES := 50
 const DEFAULT_MAX_DEPTH := 4
-## The most paths omitted lists; its count is whole.
-const MAX_OMITTED_PATHS := 20
 const NO_METHOD := "in the mcp_state group but has no _mcp_state method"
 ## The most values written for one node, containers and leaves counted; past it the collection being
 ## written ends with SIZE_LIMIT, so shared references that fan out stop quickly.
@@ -69,8 +67,8 @@ var _values_left: int = 0
 ## nodes, total, omitted?, csharp?}} or {error} when params.node names no node or a node of the
 ## bridge's. nodes holds {path, class, state}, {path, class, error} or, for a C# node the helper
 ## read, {path, class, id} (with warning when it has _mcp_state too) for each node read; total
-## counts every marked node kept, and omitted {count, paths} the ones past maxNodes, the first 20
-## paths; csharp is the helper's reply string. A node an earlier node's _mcp_state freed is skipped.
+## counts every marked node kept, and omitted {count, paths} the ones past maxNodes, every path
+## named; csharp is the helper's reply string. A node an earlier node's _mcp_state freed is skipped.
 func handle(params: Dictionary) -> Dictionary:
 	var found: Variant = _members(str(params.get("node", "")))
 	if found is String:
@@ -342,11 +340,11 @@ func _written_container(value: Variant, depth: int, max_depth: int) -> Variant:
 	return fields
 
 
-## {count, paths}: how many nodes were left out and the paths of the first MAX_OMITTED_PATHS still
-## valid (one an earlier node's _mcp_state freed has none).
+## {count, paths}: how many nodes were left out and the path of each one still valid (one an earlier
+## node's _mcp_state freed has none).
 func _omitted(nodes: Array) -> Dictionary:
 	var paths: Array = []
-	for node: Variant in nodes.slice(0, MAX_OMITTED_PATHS):
+	for node: Variant in nodes:
 		if is_instance_valid(node):
 			paths.append(path_of.call(node))
 	return {"count": nodes.size(), "paths": paths}

@@ -7,6 +7,11 @@ What changed in each version of the godot-mcp server, newest first. The version 
 ### Fixed
 
 - `take_screenshot` at a `scale` above 1 no longer times out while the game saves a very large picture.
+- `diff_snapshots` no longer reports a node as added or removed when one of the two state reads merely left it out.
+
+### For agents
+
+- `diff_snapshots`: such nodes are in `notCompared`, with `notComparedCount`; raise `maxNodes`, or narrow the kept read with `node` or `keys`, to compare them.
 
 ## 0.50.0 - 2027-01-01
 

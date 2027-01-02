@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using System.Globalization;
 using System.Text.Json.Nodes;
 
@@ -11,7 +12,7 @@ namespace GodotMcp.Server.Tools;
 /// a non-empty Dictionary (a scalar, null, an empty one) is the one key <see cref="RootKey"/>. An empty object or list below
 /// the root is one leaf holding {} or [], so filling it shows. A cut mark ("&lt;depth limit: Type&gt;", "&lt;size limit&gt;")
 /// is a string leaf, and a state cut to a preview flattens to its valuePreview and valueLength. An errored node is the one
-/// leaf error. Only the entries in nodes are flattened: omitted is not.
+/// leaf error. Only the entries in nodes are flattened; omitted is read apart, by <see cref="Omitted"/>.
 /// </summary>
 internal static class StateFlatten
 {
@@ -32,6 +33,12 @@ internal static class StateFlatten
 
         return flat;
     }
+
+    /// <summary>The paths a get_game_state result's omitted names as left out; empty without it.</summary>
+    public static IReadOnlySet<string> Omitted(JsonObject result) =>
+        result["omitted"] is JsonObject omitted
+            ? omitted["paths"]!.AsArray().Select(path => path!.GetValue<string>()).ToHashSet(StringComparer.Ordinal)
+            : FrozenSet<string>.Empty;
 
     /// <summary>One node entry's leaves: its error as the one leaf <see cref="ErrorKey"/>, else its state's leaves.</summary>
     internal static JsonObject Entry(JsonObject entry)
