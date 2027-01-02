@@ -153,11 +153,12 @@ internal sealed partial class SessionRegistry(BridgeListener listener, ILogger<G
     internal TimeSpan TeardownGrace { get; init; } = DefaultTeardownGrace;
 
     /// <summary>
-    /// The load-adjusted time a stop's ping gives the game to answer before it is judged stuck and killed at once:
-    /// <see cref="HangProbe.PingTimeout"/> unless set, as the itest harness sets it to a hang guard in minutes, since the gate
-    /// starts the games at BelowNormal and the harness's listener clock is wall time.
+    /// The load-adjusted time a stop's ping gives the game to answer before it is judged stuck and killed at once, by the
+    /// session's name, so a harness can give one stuck game a short wait and the healthy ones a hang guard, since the gate
+    /// starts the games at BelowNormal and its listener clock is wall time: <see cref="HangProbe.PingTimeout"/> for every
+    /// session unless set.
     /// </summary>
-    internal TimeSpan SilenceWait { get; init; } = HangProbe.PingTimeout;
+    internal Func<string, TimeSpan> SilenceWait { get; init; } = _ => HangProbe.PingTimeout;
 
     /// <summary>
     /// Opens the game a stopped session recorded, from its pid and creation time, when it still runs: <see cref="RunKill.OpenIfStillRunning"/>

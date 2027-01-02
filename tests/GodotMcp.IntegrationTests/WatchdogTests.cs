@@ -23,7 +23,7 @@ public sealed partial class WatchdogTests : IAsyncDisposable
     private readonly ProbeProject _probe = new();
 
     // For the tests whose game blocks its main thread for 30 min: the stop must judge it silent at the server's own 2 s.
-    private readonly SessionHarness _harness = new(launchesUnfocused: false, productionGraces: false, silenceWait: HangProbe.PingTimeout);
+    private readonly SessionHarness _harness = new(launchesUnfocused: false, productionGraces: false, silenceWait: _ => HangProbe.PingTimeout);
 
     // For the tests whose game is healthy: the stop's ping waits a hang guard in minutes, so a starved game is never killed as
     // silent.

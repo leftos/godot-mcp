@@ -1716,7 +1716,8 @@ internal sealed partial class GodotSession(SessionSpec spec, SessionRegistry reg
             return false;
         }
 
-        using LoadDeadline silence = registry.Clock.Start(registry.SilenceWait);
+        TimeSpan wait = registry.SilenceWait(Name);
+        using LoadDeadline silence = registry.Clock.Start(wait);
         try
         {
             await connection.SendRawAsync("ping", null, Timeout.InfiniteTimeSpan, silence.Token);
@@ -1725,7 +1726,7 @@ internal sealed partial class GodotSession(SessionSpec spec, SessionRegistry reg
         catch (OperationCanceledException) when (silence.Expired)
         {
             string backstop = silence.Reason == DeadlineReason.Backstop ? silence.BackstopClause() : string.Empty;
-            Log.StopFoundGameStuck(_logger, ProjectDir, registry.SilenceWait.TotalSeconds, backstop);
+            Log.StopFoundGameStuck(_logger, ProjectDir, wait.TotalSeconds, backstop);
             return true;
         }
         catch (Exception e) when (e is IOException or InvalidOperationException)

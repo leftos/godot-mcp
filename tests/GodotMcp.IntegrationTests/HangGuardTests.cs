@@ -28,7 +28,22 @@ public sealed class HangGuardTests
     {
         await using SessionHarness harness = new(launchesUnfocused: false, productionGraces: true);
 
-        Assert.Equal(TimeSpan.FromMinutes(1), harness.Sessions.SilenceWait);
+        Assert.Equal(TimeSpan.FromMinutes(1), harness.Sessions.SilenceWait("any"));
+    }
+
+    [Fact]
+    public async Task TheFolderRunsHarnessCutsTheSilenceWaitOfTheSpinningSceneAlone()
+    {
+        await using SessionHarness harness = ScratchFolderTests.NewFolderHarness();
+
+        Assert.All(
+            ScratchFolderTests.FolderScenes,
+            name =>
+                Assert.Equal(
+                    name == "ScratchBusy" ? HangProbe.PingTimeout : TimeSpan.FromMinutes(1),
+                    harness.Sessions.SilenceWait("InputProbe.scratch-" + name)
+                )
+        );
     }
 
     [Fact]

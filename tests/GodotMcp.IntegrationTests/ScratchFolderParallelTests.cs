@@ -14,7 +14,7 @@ namespace GodotMcp.IntegrationTests;
 public sealed class ScratchFolderParallelTests : IAsyncDisposable
 {
     private readonly ProbeProject _probe = new();
-    private readonly SessionHarness _harness = new();
+    private readonly SessionHarness _harness = ScratchFolderTests.NewFolderHarness();
     private readonly ScratchTools _scratch;
 
     public ScratchFolderParallelTests()

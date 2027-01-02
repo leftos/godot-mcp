@@ -163,7 +163,7 @@ public sealed class ScratchRunnerTests : ScratchRunBase
     [Fact(Timeout = TestTimeouts.OwnLaunchMs)]
     public async Task AStepPastItsCeilingIsKilledAndItsGameStopped()
     {
-        await using SessionHarness harness = new(launchesUnfocused: false, productionGraces: false, silenceWait: HangProbe.PingTimeout);
+        await using SessionHarness harness = new(launchesUnfocused: false, productionGraces: false, silenceWait: _ => HangProbe.PingTimeout);
         ScratchTools scratch = new(harness.Sessions, TestCSharp.Unused());
         JsonObject result = JsonNode
             .Parse(

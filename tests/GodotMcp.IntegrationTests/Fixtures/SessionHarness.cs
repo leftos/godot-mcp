@@ -57,10 +57,16 @@ internal sealed class SessionHarness : IAsyncDisposable
     /// holds; null gives the harness's 10 min one.
     /// </param>
     /// <param name="silenceWait">
-    /// The time a stop's ping gives the game to answer (<see cref="SessionRegistry.SilenceWait"/>), on the harness's registry
-    /// clock, for the tests of a stuck game's kill; null gives a 1 min hang guard, with <paramref name="productionGraces"/> too.
+    /// The time a stop's ping gives the game to answer, by its session's name (<see cref="SessionRegistry.SilenceWait"/>), on the
+    /// harness's registry clock, for the tests of a stuck game's kill; null gives every session a 1 min hang guard, with
+    /// <paramref name="productionGraces"/> too.
     /// </param>
-    public SessionHarness(bool launchesUnfocused, bool productionGraces, TimeSpan? scratchUntilGuard = null, TimeSpan? silenceWait = null)
+    public SessionHarness(
+        bool launchesUnfocused,
+        bool productionGraces,
+        TimeSpan? scratchUntilGuard = null,
+        Func<string, TimeSpan>? silenceWait = null
+    )
     {
         _listener = new(_logging.CreateLogger<BridgeListener>()) { Clock = productionGraces ? LoadClock.Shared : _wallClock };
         Sessions = new SessionRegistry(_listener, NullLogger<GodotSession>.Instance)
@@ -95,7 +101,7 @@ internal sealed class SessionHarness : IAsyncDisposable
             TeardownGrace = productionGraces ? SessionRegistry.DefaultTeardownGrace : TimeSpan.FromMinutes(1),
             // A hang guard in minutes, not a bound a starved game must beat to answer a stop's ping: a game judged silent is killed.
             // It is under the xUnit hang guard a test that launches a game carries (TestTimeouts.OwnLaunchMs).
-            SilenceWait = silenceWait ?? TimeSpan.FromMinutes(1),
+            SilenceWait = silenceWait ?? (_ => TimeSpan.FromMinutes(1)),
             LaunchesUnfocused = launchesUnfocused,
             // A test run records its folders in the harness's own list, leaving the user's list untouched.
             OverrideFolders = new OverrideFolders(_temp.Combine("override-folders.txt"), Console.Error),

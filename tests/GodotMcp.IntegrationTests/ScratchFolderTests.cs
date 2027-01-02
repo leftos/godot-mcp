@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using GodotMcp.IntegrationTests.Fixtures;
+using GodotMcp.Server.Session;
 using GodotMcp.Server.Tools;
 using GodotMcp.TestSupport;
 
@@ -83,7 +84,7 @@ public sealed class ScratchFolderTests : IAsyncDisposable
     internal static JsonElement FolderCeilings => JsonSerializer.SerializeToElement(new Dictionary<string, double> { ["ScratchBusy"] = 5 });
 
     private readonly ProbeProject _probe = new();
-    private readonly SessionHarness _harness = new();
+    private readonly SessionHarness _harness = NewFolderHarness();
     private readonly ScratchTools _scratch;
 
     public ScratchFolderTests()
@@ -116,6 +117,18 @@ public sealed class ScratchFolderTests : IAsyncDisposable
         );
         Assert.Equal("boot", scenes[1]!["failedAt"]!["name"]!.GetValue<string>());
     }
+
+    /// <summary>
+    /// A folder run's harness. ScratchBusy alone gets the server's own silence wait: its step holds the main thread until the
+    /// kill, so waiting longer for its answer proves nothing, while a starved healthy scene must get the whole hang guard.
+    /// </summary>
+    internal static SessionHarness NewFolderHarness() =>
+        new(
+            launchesUnfocused: false,
+            productionGraces: false,
+            silenceWait: session =>
+                session.EndsWith(".scratch-ScratchBusy", StringComparison.Ordinal) ? HangProbe.PingTimeout : TimeSpan.FromMinutes(1)
+        );
 
     internal static void CopyScratchFolder(ProbeProject probe) =>
         ScratchRunnerTests.CopyFolder(Path.Combine(RepoPaths.InputProbe, "scratch"), Path.Combine(probe.Directory, "scratch"));

@@ -801,11 +801,13 @@ Both engines share a worktree's folder on the builder, so use a worktree per eng
 
   In the itests the listener's clock is plain wall time, so every bound started on `registry.Clock` counts wall time there, except the ones the harness floors and the launch handshake and attach wait, which are load-adjusted through `LaunchClock`.
 
-  The harness floors a warm headless host's request ceiling (`HeadlessCeilingFloor`), a stop's two graces and its silence wait (`SilenceWait`, 1 minute: the load-adjusted time its ping gives the game to answer before the game is killed as stuck; `productionGraces` leaves it at the minute, and only a test whose game is stuck on purpose passes `silenceWait: HangProbe.PingTimeout`, the server's 2 s), and a scratch scene's bounds (`ScratchBoundFloor`, 10 minutes: its call timeouts, step-marker waits, pace-wait releases, the exit hold's windows (so its walk itests never probe the hold), the server's release of an until wait and the ceiling its paces give).
+  The harness floors a warm headless host's request ceiling (`HeadlessCeilingFloor`), a stop's two graces and its silence wait (`SilenceWait`, 1 minute: the load-adjusted time its ping gives the game to answer before the game is killed as stuck, a function of the session's name; `productionGraces` leaves it at the minute, and only a session whose game is stuck on purpose gets `HangProbe.PingTimeout`, the server's 2 s), and a scratch scene's bounds (`ScratchBoundFloor`, 10 minutes: its call timeouts, step-marker waits, pace-wait releases, the exit hold's windows (so its walk itests never probe the hold), the server's release of an until wait and the ceiling its paces give).
 
   The hang guard itself (`ScratchUntilGuard`, 10 minutes in the harness unless a test gives seconds) and so the bridge's game-time limit on an until wait are not floored, and a ceiling the call or profile gives is never floored, so `ScratchRunnerTests` still sees a given ceiling kill a scene.
 
-  A test whose game is stuck on purpose (`WatchdogTests`, `ScratchRunnerTests.AStepPastItsCeilingIsKilledAndItsGameStopped`) passes `silenceWait: HangProbe.PingTimeout` to the harness, so its stop's ping still gives up at the server's 2 s and the game is killed.
+  A test whose game is stuck on purpose (`WatchdogTests`, `ScratchRunnerTests.AStepPastItsCeilingIsKilledAndItsGameStopped`) passes `silenceWait: _ => HangProbe.PingTimeout` to the harness, so its stop's ping still gives up at the server's 2 s and the game is killed.
+
+  The scratch folder runs (`ScratchFolderTests.NewFolderHarness`) give that 2 s to `ScratchBusy` alone, whose step never lets its game answer: the minute for it would be waited out at every play, and a short wait for the other scenes could kill a starved healthy game.
 
   Still on wall time in the scratch walk: the watch collection's reply allowance on the kill path (GMCP-366).
 
