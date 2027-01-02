@@ -39,17 +39,18 @@ watchdog.
            a -Filter selecting classes of both the visible-desktop group and a hidden-desktop one, and a -Since ref git
            cannot resolve. itest -InGate, the form the gate runs, does what follows in the process it is started in:
            the integration tests against the real Godot (GODOT_PATH, else a Godot*console*.exe on PATH), in the class
-           groups of the table at the top of this script, which run in the three lanes of the table below it: timing
-           (lifecycle, stopping, watchdog, input, time, recording, capture, reads, scratch, scratchpace, scratchfolder,
-           scratchparallel, scratchuntil: the groups that assert wall-clock times), build (prep, scene, csharp) and
-           untimed (sessions, attach, headless, nodes, scratchsteps, scratchbackground). It first checks that every
+           groups of the table at the top of this script, which run in the lanes of the table below it: timing
+           (lifecycle, stopping, watchdog, input, time, recording, capture, reads: the groups that assert wall-clock
+           times), scratch (scratch, scratchfolder, scratchparallel, scratchuntil), build (prep, scene, csharp, editorcs,
+           scratchpace) and untimed (sessions, attach, headless, nodes, scratchsteps, scratchbackground, editor). It
+           first checks that every
            `public sealed class <Name>Tests` in tests/GodotMcp.IntegrationTests is in exactly one group, every listed
            class exists, every group is in exactly one lane that names only groups, and the heavy groups and rules
            tables name only groups, and stops with status 1 before running anything when not.
            It then builds the project once in Release (.tmp/itest-build.log, ceiling 300 s) and runs each group as its own
            gate in a process of its own (.tmp/itest-<group>.log, ceiling 300 s, dotnet test -c Release --no-build; the
            csharp group's gate runs itest-csharp, below, with a ceiling of 420 s for its publishes): each lane's groups
-           one at a time in the table's order, the three lanes at once. A group's console output, the gate's tail and
+           one at a time in the table's order, the lanes at once. A group's console output, the gate's tail and
            verdict, goes to
            .tmp/itest-<group>.console (errors to .tmp/itest-<group>.console.err) and is printed under
            "== itest <group> (lane <lane>)" when the group ends. A failed group then prints, under "itest <group>: failed
@@ -57,9 +58,9 @@ watchdog.
            its "at" frames), at most 5 tests of at most 40 lines each, or says the log has no failed test.
            Every group runs even when an earlier one fails; a summary line per group follows in the groups table's order,
            then "itest: <n> groups in <m> lanes, wall <time>", and the exit status is the first non-zero group's in
-           that order. Each gate takes one of the machine's gate slots, so the three lanes take three: a heavy slot for
-           the groups of the heavy groups table (prep, headless, scene, nodes, csharp, scratchpace, whose tests build C#), a light
-           one for the rest, whichever lane a group is in. On Windows every test run (a group's or a -Filter one) goes
+           that order. Inside the gated run a group's gate takes no slot of its own; elsewhere it takes a heavy slot for
+           the groups of the heavy groups table (prep, headless, scene, nodes, csharp, scratchpace, editorcs, whose tests
+           build C#) and a light one for the rest, whichever lane a group is in. On Windows every test run (a group's or a -Filter one) goes
            through tools/hidden-desktop.ps1, on a desktop of its own, so no Godot window shows; a run of a group of the
            visible groups table (capture) is refused with status 2, because Windows.Graphics.Capture cannot see a window
            on a hidden desktop, and only run.ps1 itest-capture, its own routed run, runs those tests.
@@ -292,13 +293,14 @@ $itestGroups = [ordered]@{
     editorcs  = @('EditorCSharpTests')
 }
 # The lanes the groups run in: each lane's groups one at a time in this order, the lanes at once. The timing lane keeps
-# the groups that assert wall-clock times apart from each other; the build and untimed lanes hold the rest, the C#
-# builds and headless runs split between them beside the session tests. Every group is in exactly one lane; itest
-# refuses to run while one is not.
+# the groups that assert wall-clock times apart from each other. The scratch lane holds the scratch-scene groups, whose
+# bounds are all game time or hang guards in minutes; the build and untimed lanes hold the rest, the C# builds
+# (scratchpace's among them) and headless runs split between them beside the session tests. Every group is in exactly
+# one lane; itest refuses to run while one is not.
 $itestLanes = [ordered]@{
-    timing  = @('lifecycle', 'stopping', 'watchdog', 'input', 'time', 'recording', 'capture', 'reads', 'scratch',
-        'scratchpace', 'scratchfolder', 'scratchparallel', 'scratchuntil')
-    build   = @('prep', 'scene', 'csharp', 'editorcs')
+    timing  = @('lifecycle', 'stopping', 'watchdog', 'input', 'time', 'recording', 'capture', 'reads')
+    scratch = @('scratch', 'scratchfolder', 'scratchparallel', 'scratchuntil')
+    build   = @('prep', 'scene', 'csharp', 'editorcs', 'scratchpace')
     untimed = @('sessions', 'attach', 'headless', 'nodes', 'scratchsteps', 'scratchbackground', 'editor')
 }
 # The groups whose tests run dotnet builds of the CsProbe project on top of their Godot runs: each takes a heavy gate
