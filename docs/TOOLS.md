@@ -711,7 +711,7 @@ The launch goes ahead unchecked when the project file is not readable XML or can
   `scale` 1 to 4 (1 by default) grows the window for this one capture, so the PNG has that many times the pixels of the same frame and a crop selects the same rectangle at that scale (a `batch_drive` `take_screenshot` step takes it too; `save_screenshot` does not).
 
   `path` and `options {overwrite, quality}` keep the shot as a file, PNG or WebP (below).
-- **A larger capture (`scale`):** above 1, the bridge sets the root Window's size to that many times its size, waits a drawn frame, grabs, restores, and waits up to 30 process frames for the restore. The window visibly resizes for a moment and the game gets two `size_changed` events.
+- **A larger capture (`scale`):** above 1, the bridge sets the root Window's size to that many times its size, waits a drawn frame, grabs, restores, and waits up to 30 process frames for the restore. The window visibly resizes for a moment and the game gets two `size_changed` events. Saving so large a PNG can take seconds, so such a call waits up to 60 s for the game in place of 10 s.
 
   The result adds `scale` (the scale reached, two decimals; `window` and `viewport` stay the sizes before the window grew) and a `warning` when the window grew less than asked (`the window could only grow to <W>x<H>, not <w>x<h>, so the capture is <s>x, not <scale>x`) or did not return (`the window did not return to <W>x<H>; it is <w>x<h>`).
 

@@ -446,7 +446,10 @@ public sealed class ScreenshotPathValidationTests : IDisposable
     [InlineData("""{"previewMaxWidth":480}""", 10)]
     [InlineData("""{"webp":{}}""", 60)]
     [InlineData("""{"webp":{"quality":80}}""", 60)]
-    public void AScreenshotAskedForAWebpWaitsLonger(string parameters, int seconds) =>
+    [InlineData("""{"scale":4}""", 60)]
+    [InlineData("""{"scale":1.5}""", 60)]
+    [InlineData("""{"scale":1}""", 10)]
+    public void AScreenshotOfAWebpOrAtAScaleWaitsLonger(string parameters, int seconds) =>
         Assert.Equal(TimeSpan.FromSeconds(seconds), RuntimeTools.ScreenshotTimeoutFor(JsonNode.Parse(parameters)!.AsObject()));
 
     [Fact]

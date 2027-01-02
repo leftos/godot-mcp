@@ -55,8 +55,9 @@ internal sealed partial class RuntimeTools(SessionRegistry sessions, CSharpBridg
     private const string RecordingScaleRefusal = "scale is refused while the run records: the resize would be in the clip";
     private static readonly TimeSpan ScreenshotTimeout = TimeSpan.FromSeconds(10);
 
-    // The game encodes the PNG, the WebP and the preview one after another on its main thread: seconds each for a large capture.
-    private static readonly TimeSpan WebpScreenshotTimeout = TimeSpan.FromSeconds(60);
+    // The game encodes the PNG, the WebP and the preview one after another on its main thread: seconds each for a large capture, and a
+    // scale above 1 makes the capture large.
+    private static readonly TimeSpan LongScreenshotTimeout = TimeSpan.FromSeconds(60);
     private static readonly TimeSpan UiElementsTimeout = TimeSpan.FromSeconds(10);
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
     {
@@ -284,9 +285,11 @@ internal sealed partial class RuntimeTools(SessionRegistry sessions, CSharpBridg
         );
     }
 
-    /// <summary>How long a screenshot with <paramref name="parameters"/> waits for the bridge: longer when it asks for a WebP.</summary>
+    /// <summary>
+    /// How long a screenshot with <paramref name="parameters"/> waits for the bridge: longer when it asks for a WebP or a scale above 1.
+    /// </summary>
     internal static TimeSpan ScreenshotTimeoutFor(JsonObject parameters) =>
-        parameters.ContainsKey("webp") ? WebpScreenshotTimeout : ScreenshotTimeout;
+        parameters.ContainsKey("webp") || ScaleOf(parameters) > 1 ? LongScreenshotTimeout : ScreenshotTimeout;
 
     /// <summary>take_screenshot's bridge call for <paramref name="tool"/>, shaped by <see cref="CaptureAsync"/>.</summary>
     private static Task<IEnumerable<ContentBlock>> ScreenshotAsync(

@@ -901,7 +901,7 @@ Input calls are serialised per session by the session's input gate. Calls that r
 
   `preview` is the `Preview` child, `godot_mcp_preview.gd`. When the viewport has a 3D world, no current `Camera3D` and visible `GeometryInstance3D` nodes under the current scene, it adds a `PreviewCamera` framing their merged AABB from `(1, 0.8, 1).normalized()` at `radius / sin(fov / 2)`, waits two drawn frames, then saves the screenshot as `screenshot` does and adds `scene` and `cameraAdded`.
 
-  `screenshot` saves `.godot/godot-mcp/screenshots/<stamp>-<pid>.png` and a Lanczos preview when wider than asked, and replies with paths, never bytes. With `webp` (`{}` lossless, `{quality}` lossy) it also writes `<stamp>-<pid>.webp` and replies `webpPath` (`godot_mcp_frame.gd` `_save_webp`); `RuntimeTools.ScreenshotTimeoutFor` gives such a call 60 s.
+  `screenshot` saves `.godot/godot-mcp/screenshots/<stamp>-<pid>.png` and a Lanczos preview when wider than asked, and replies with paths, never bytes. With `webp` (`{}` lossless, `{quality}` lossy) it also writes `<stamp>-<pid>.webp` and replies `webpPath` (`godot_mcp_frame.gd` `_save_webp`); `RuntimeTools.ScreenshotTimeoutFor` gives such a call, and one with `scale` above 1, 60 s in place of 10 s.
 
   `run_script` compiles a script with `execute` and calls it with `Object.call`, never awaiting it. A suspended `execute` is kept in `_running_scripts` with its instance and a snapshot of `Engine.time_scale` and `SceneTree.paused`, and answered from its `completed` signal.
 
