@@ -53,7 +53,8 @@ watchdog.
            one at a time in the table's order, the lanes at once. A group's console output, the gate's tail and
            verdict, goes to
            .tmp/itest-<group>.console (errors to .tmp/itest-<group>.console.err) and is printed under
-           "== itest <group> (lane <lane>)" when the group ends. A failed group then prints, under "itest <group>: failed
+           "== itest <group> (lane <lane>)" when the group ends, followed by "itest <group>: slowest tests: ...", the times and
+           names of its 5 slowest tests from its run's XML report. A failed group then prints, under "itest <group>: failed
            tests from <lane log>:", each failed test's block from its lane log (the "failed <Test>" line, its message and
            its "at" frames), at most 5 tests of at most 40 lines each, or says the log has no failed test.
            Every group runs even when an earlier one fails; a summary line per group follows in the groups table's order,
@@ -798,7 +799,8 @@ function Get-TestArgumentList {
 # that already exists, and a routed run's folder stays on the machine it ran on, so a fixed folder fails its second run.
 # The path handed to dotnet is relative to the repo root, which every caller runs dotnet from. -Project is the test
 # project the run is of: the integration tests' for an itest, the unit tests' for run.ps1 test. Returns @{ Arguments;
-# Folder }, Folder being the folder where the reader finds the diagnostic file.
+# Folder }, Folder being the folder where the reader finds the diagnostic file. The run also writes xUnit's XML report,
+# tests.xml, whose per-test times Show-ItestSlowest reads, into a results folder beside the diagnostic one.
 function Get-ItestArgumentList {
     param(
         [Parameter(Mandatory)] [string]$Project,
@@ -817,6 +819,8 @@ function Get-ItestArgumentList {
     $run = [guid]::NewGuid().ToString('N')
     $arguments += @('--diagnostic', '--diagnostic-verbosity', 'Information', '--diagnostic-synchronous-write',
         '--diagnostic-output-directory', ".tmp/$Name.diag/$run")
+    $arguments += @('--results-directory', ".tmp/$Name.diag/$run-results", '--report-xunit-xml',
+        '--report-xunit-xml-filename', 'tests.xml')
     return @{ Arguments = $arguments; Folder = (Join-Path $folder $run) }
 }
 
@@ -1278,6 +1282,43 @@ function Show-ItestLongRunning {
     Write-Host "${Label}: still running when it was killed: $($lines[-1])"
 }
 
+# Prints the 5 slowest tests in the xUnit XML reports (tests.xml) of a run's folder, slowest first, each with its time
+# in seconds and its name without the integration tests' namespace. -Folder is searched whole, as Show-ItestLongRunning
+# searches it, and -Label is what the line calls the run. Nothing is printed without a folder, a report or a test (a
+# killed run writes no report); a report that cannot be read prints a line saying so.
+function Show-ItestSlowest {
+    param(
+        [Parameter(Mandatory)] [string]$Folder,
+        [Parameter(Mandatory)] [string]$Label
+    )
+    if (-not (Test-Path -LiteralPath $Folder)) {
+        return
+    }
+    $invariant = [cultureinfo]::InvariantCulture
+    try {
+        $tests = @(foreach ($file in Get-ChildItem -LiteralPath $Folder -Filter 'tests.xml' -File -Recurse -ErrorAction Stop) {
+                $report = [System.Xml.XmlDocument]::new()
+                $report.Load($file.FullName)
+                foreach ($test in $report.SelectNodes('//test')) {
+                    [pscustomobject]@{
+                        Name = $test.GetAttribute('name') -replace "^$([regex]::Escape($itestNamespace))\.", ''
+                        Seconds = [double]::Parse($test.GetAttribute('time'), $invariant)
+                    }
+                }
+            })
+    }
+    catch {
+        Write-Host "${Label}: could not read the test report in ${Folder}: $($_.Exception.GetBaseException().Message)"
+        return
+    }
+    if ($tests.Count -eq 0) {
+        return
+    }
+    $slowest = $tests | Sort-Object -Property Seconds -Descending | Select-Object -First 5 |
+        ForEach-Object { "$($_.Seconds.ToString('F1', $invariant)) s $($_.Name)" }
+    Write-Host "${Label}: slowest tests: $($slowest -join ', ')"
+}
+
 # Prints, after a failed itest group's or a failed unit run's console output, the failure block of each failed test in
 # the run's log, so the message reaches the outer log, which a rerun on the build box cannot overwrite: at most 5 tests,
 # each at most 40 lines, the last of a cut block saying how many lines the log has beyond it. -Label is the whole prefix
@@ -1313,9 +1354,9 @@ function Show-ItestFailureBlock {
     }
 }
 
-# Prints a finished group's console output under a header, with the gate's kill line and its reading when it was
-# killed, the last "[Long Running Test]" line of -Folder (its name folder for the csharp group, whose own process writes
-# the run there) and the failure blocks of its failed tests when it failed. Returns the group's exit status.
+# Prints a finished group's console output under a header, then its slowest tests, with the gate's kill line and its
+# reading when it was killed, the last "[Long Running Test]" line of -Folder (its name folder for the csharp group, whose
+# own process writes the run there) and the failure blocks of its failed tests when it failed. Returns the group's exit status.
 function Complete-ItestGroup {
     param(
         [Parameter(Mandatory)] [string]$Group,
@@ -1328,6 +1369,7 @@ function Complete-ItestGroup {
     $console = Join-Path $logDir "itest-$Group.console"
     Write-Host "== itest $Group (lane $Lane)"
     Get-Content -LiteralPath $console, "$console.err" -ErrorAction SilentlyContinue | Out-Host
+    Show-ItestSlowest -Folder (Join-Path $logDir "itest-$Group.diag") -Label "itest $Group"
     if ($status -eq 124) {
         Write-Host "itest-$Group was killed by the gate: $(Get-GateKill -Log (Join-Path $logDir "itest-$Group.log"))" -ForegroundColor Yellow
         if ($Folder) {

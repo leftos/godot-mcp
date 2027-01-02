@@ -59,10 +59,13 @@ TEST_ASSEMBLY = "tests/GodotMcp.IntegrationTests/bin/Release/net10.0/GodotMcp.In
 DIAG_ARGS = "--diagnostic --diagnostic-verbosity Information --diagnostic-synchronous-write --diagnostic-output-directory"
 
 
-def _diag_folder(name: str = "itest-csharp") -> str:
-    """The pattern of the diagnostic folder run.ps1 hands a run whose gate log is called name, relative to the repo
-    root: the name's own folder and, inside it, the id of that run alone."""
-    return re.escape(f".tmp/{name}.diag") + r"/[0-9a-f]{32}"
+def _run_ending(name: str = "itest-csharp") -> str:
+    """The pattern of the end of the test command of a run whose gate log is called name: the diagnostic folder run.ps1
+    hands it, relative to the repo root (the name's own folder and, inside it, the id of that run alone), then the XML
+    report in that run's results folder beside it."""
+    folder = re.escape(f".tmp/{name}.diag")
+    report = "--report-xunit-xml --report-xunit-xml-filename " + re.escape("tests.xml")
+    return rf"{DIAG_ARGS} {folder}/(?P<run>[0-9a-f]{{32}}) --results-directory {folder}/(?P=run)-results {report}$"
 
 
 GROUP_CLASSES = " ".join(
@@ -117,7 +120,7 @@ def test_the_group_lays_out_the_helper_builds_the_tests_then_runs_them_without_a
     class_args = re.escape(test_filter or GROUP_CLASSES)
     if test_method:
         class_args += r" --filter-method \*\." + re.escape(test_method)
-    assert re.search(rf"--filter-class {class_args} {DIAG_ARGS} {_diag_folder()}$", test_call), test_call
+    assert re.search(rf"--filter-class {class_args} {_run_ending()}", test_call), test_call
     layout = root / "bin" / "dotnet"
     assert (layout / "godot_mcp_dotnet.gdextension").read_text(encoding="utf-8") == "gdextension"
     for staged, laid_out in STAGED_FILES.items():
@@ -162,7 +165,7 @@ def test_the_group_inside_an_itest_run_that_built_the_project_skips_the_build_an
     assert skip in result.stdout, result.stdout + result.stderr
     test_call = lines[-1]
     assert "-c Release --no-build" in test_call, test_call
-    assert re.search(rf"--filter-class {GROUP_CLASSES} {DIAG_ARGS} {_diag_folder()}$", test_call), test_call
+    assert re.search(rf"--filter-class {GROUP_CLASSES} {_run_ending()}", test_call), test_call
 
 
 @pytest.mark.skipif(os.name != "nt", reason="the stand-in dotnet is a .cmd")
