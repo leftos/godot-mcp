@@ -10,6 +10,7 @@ What changed in each version of the godot-mcp server, newest first. The version 
 - `get_game_state` can read one node's state whole up to 40,000 characters, with `options.maxStateLength`.
 - `take_screenshot` and `save_screenshot` write WebP for a path ending in `.webp`, lossless or at a quality you choose.
 - A project can name the Godot version it runs on, with `"godot": "4.8"` in `godot-mcp.json`; a launch on any other is refused.
+- `run_scratches` can leave a scene's game running after its last step, so you can drive on from there, with `options.leaveUp`.
 
 ### Changed
 
@@ -22,6 +23,7 @@ What changed in each version of the godot-mcp server, newest first. The version 
 - `take_screenshot`, `save_screenshot`: `options.quality` (0 to 100) makes a `.webp` lossy; `capturePath` stays the PNG, the file `crop_screenshot` can read.
 - `godot-mcp.json` takes a top-level `godot`, such as `"4.8"`; a server older than this version refuses a file that holds it.
 - A refusal naming `config/features` means `GODOT_PATH` names too old a Godot for the project: point it at the right one, or set `godot` to run on the older one.
+- `run_scratches`: `options.leaveUp: true` takes one scene in one batch; the result has `leftUp: true` and a live `session`, which `stop_project` ends. Its exit is not judged.
 
 ## 0.49.0 - 2027-01-01
 

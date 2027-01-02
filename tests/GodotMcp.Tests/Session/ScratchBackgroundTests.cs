@@ -341,6 +341,74 @@ public sealed partial class ScratchBackgroundTests : IDisposable
     }
 
     [Fact]
+    public async Task ASessionLeftUpIsNoLongerHeldSoAnUnnamedCallFindsItWhileTheRunIsStillLive()
+    {
+        await using RegistryHarness harness = new();
+        string project = harness.Project("handed");
+        using FakeBridge game = await harness.AttachFakeGameAsync(project, "handed.scratch-A", new FakeHello());
+        (ScratchBackgroundRun run, GodotSession session) = LeftUp(harness, project, "handed.scratch-A");
+
+        Assert.True(run.IsLive);
+        Assert.Same(session, harness.Sessions.Resolve(null));
+        harness.Sessions.ScratchRuns.Remove(run);
+        Assert.Same(session, harness.Sessions.Resolve(null));
+    }
+
+    [Fact]
+    public async Task ARunStoppedAfterTheHandOverStopsTheGameItLeftUpBeforeItsFinalStatus()
+    {
+        await using RegistryHarness harness = new();
+        string project = harness.Project("handed-stopped");
+        using FakeBridge game = await harness.AttachFakeGameAsync(project, "handed.scratch-A", new FakeHello());
+        (ScratchBackgroundRun run, GodotSession session) = LeftUp(harness, project, "handed.scratch-A");
+
+        Assert.True(run.Record(ScratchEnd.Stopped));
+        run.Finish(Passed());
+
+        Assert.False(session.HasGame);
+        Assert.Equal("stopped", StatusFile(run)["state"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public async Task ARunThatFailsAfterTheHandOverStopsTheGameItLeftUp()
+    {
+        await using RegistryHarness harness = new();
+        string project = harness.Project("handed-failed");
+        using FakeBridge game = await harness.AttachFakeGameAsync(project, "handed.scratch-A", new FakeHello());
+        (ScratchBackgroundRun run, GodotSession session) = LeftUp(harness, project, "handed.scratch-A");
+
+        run.Fail("boom");
+
+        Assert.False(session.HasGame);
+        Assert.Equal("failed", StatusFile(run)["state"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public async Task ARunThatEndsDoneLeavesTheGameItHandedOverRunning()
+    {
+        await using RegistryHarness harness = new();
+        string project = harness.Project("handed-done");
+        using FakeBridge game = await harness.AttachFakeGameAsync(project, "handed.scratch-A", new FakeHello());
+        (ScratchBackgroundRun run, GodotSession session) = LeftUp(harness, project, "handed.scratch-A");
+
+        run.Finish(Passed());
+
+        Assert.True(session.HasGame);
+        Assert.Equal("done", StatusFile(run)["state"]!.GetValue<string>());
+    }
+
+    /// <summary>A live run that took the named session for its scene and then handed it over.</summary>
+    private (ScratchBackgroundRun Run, GodotSession Session) LeftUp(RegistryHarness harness, string project, string name)
+    {
+        GodotSession session = harness.Sessions.Resolve(name);
+        ScratchBackgroundRun run = harness.Sessions.ScratchRuns.Register(Plan(project, "A"), ServerPid, Io());
+        run.CreateFiles();
+        run.SessionHeld(0, session);
+        run.SessionLeftUp(0, session);
+        return (run, session);
+    }
+
+    [Fact]
     public async Task AScratchSessionIsHeldFromItsReservationSoAnUnnamedCallNeverFindsItPending()
     {
         await using RegistryHarness harness = new();

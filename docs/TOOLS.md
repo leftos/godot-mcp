@@ -1127,6 +1127,16 @@ There is no tool for it: Godot's own debug drawing answers, through tools that e
 
   It is refused together with `steps`, `capture`, `watch` or `background: true` (`options.listSteps plays no step, so it takes no options.<key>`), and an all-listed run passes.
 
+  `options.leaveUp: true` leaves the scene's game running after its last played step, so the other tools drive on from the state the steps built. The scene's result says `leftUp: true` and names its live `session`; `stop_project` on that session ends it, and so does the server's exit. It combines with `steps`, `windowed` and `background`.
+
+  It takes a run of one scene in one batch. Refused: `options.leaveUp leaves one game running, so the run must play one scene in one batch; this one plays <n>`, `options.leaveUp needs a played step, so it takes no options.listSteps`, and `options.leaveUp takes no options.watch, whose timeline ends at the game's quit; start a watch on the session once the run has returned`. `--run-scratches` has no flag for it, since its process ends and takes the game with it.
+
+  The game stays up after a red step too. It is stopped, with no `leftUp`, when the scene was refused or killed, played no step (red at the boot, or no steps), or its game or bridge had ended; and when a background run is stopped or fails before it reads `done`.
+
+  A left-up scene's exit is not judged: `exit.code` is null, no leak, quit line or missing `expect` line counts, and a `known` scene that played green stays `known`. The wait after the last step still runs and its errors count. The play and memory ceilings end with the steps, and the game keeps the run's time scale, window and audio.
+
+  With `capture.folder` its log is not copied, since the game still writes it, and `log` names the live file. Stop the game before the next `run_scratches` on the project: an import that is due is refused while it runs, and the same scene's next session is numbered `-2`.
+
   A scene's `selected` lists the indices the call's `steps` named, in the order given, only when `steps` is given and resolved in that scene; `setup` lists the declared setup steps the run added to that selection, ascending, and is absent when there are none; like `selected`, it says what the run set out to play, so a scene stopped earlier still lists them.
 
   A `scratch.setup` key is resolved only on a run with `steps`, so a bad key turns its scene red only then. `steps.played` below `steps.total` with `selected` marks a partial run. A `known` scene played in part (by `selected` alone) with every played step green stays `known` with its reason and counts as passed.
@@ -1314,7 +1324,7 @@ There is no tool for it: Godot's own debug drawing answers, through tools that e
 
   While scratch sessions hold the folder, a non-scratch run, attach, preview or arm writes only its own values into `override.cfg`; after a windowed drive ends the file keeps its values until the scratch sessions end, so another server's quiet session is refused meanwhile.
 
-  Each scene is a game session named `<folder>.scratch-<scene>`, or `<options.session>.scratch-<scene>` when `options.session` names the prefix (give each worktree's agent its own, so parallel runs are told apart in `list_sessions`), (numbered `-2`, `-3`, … when another session holds that name), still listed as stopped afterwards so `get_debug_output {session}` reads its output.
+  Each scene is a game session named `<folder>.scratch-<scene>`, or `<options.session>.scratch-<scene>` when `options.session` names the prefix (give each worktree's agent its own, so parallel runs are told apart in `list_sessions`), (numbered `-2`, `-3`, … when another session holds that name), still listed as stopped afterwards (live, when `options.leaveUp` left it up) so `get_debug_output {session}` reads its output.
 
   Its stdout and stderr carry the runner's own `[godot-mcp] scratch … end <nonce>` marker lines, which end each window (the bridge prints them as a step's last wait ends) and are never judged.
 

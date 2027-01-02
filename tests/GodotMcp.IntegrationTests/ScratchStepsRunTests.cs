@@ -434,6 +434,104 @@ public sealed class ScratchStepsRunTests : ScratchRunBase
         Assert.Contains($"[godot-mcp] step {index} {name} failed: {error}", log, StringComparison.Ordinal);
     }
 
+    [Fact(Timeout = TestTimeouts.OwnLaunchMs)]
+    public async Task ARunOfChosenStepsWithLeaveUpLeavesItsGameRunningForTheOtherTools()
+    {
+        CancellationToken cancellation = TestContext.Current.CancellationToken;
+        ScratchOptions options = new(LeaveUp: true, Steps: Tokens("""["move"]"""));
+        JsonObject scene = Single(await RunAsync(_probe.Directory, ["ScratchGreen"], options, cancellation));
+        string session = scene["session"]!.GetValue<string>();
+        try
+        {
+            Assert.True(scene["leftUp"]?.GetValue<bool>(), scene.ToJsonString());
+            Assert.Equal("green", scene["verdict"]!.GetValue<string>());
+            Assert.Null(scene["exit"]!["code"]);
+            Assert.Equal([session], _harness.Sessions.List(includeStopped: false).Select(live => live.Name));
+            Assert.Equal("move\nmoved", await StatusOfAsync("ScratchGreen", session, cancellation));
+
+            await _harness.Sessions.StopAsync(session, cancellation);
+
+            Assert.Empty(_harness.Sessions.List(includeStopped: false));
+        }
+        finally
+        {
+            await StopIfLiveAsync(session);
+        }
+    }
+
+    [Fact(Timeout = TestTimeouts.OwnLaunchMs)]
+    public async Task LeaveUpLeavesARedScenesGameRunningToo()
+    {
+        CancellationToken cancellation = TestContext.Current.CancellationToken;
+        JsonObject scene = Single(await RunAsync(_probe.Directory, ["ScratchTwoRed"], new ScratchOptions(LeaveUp: true), cancellation));
+        string session = scene["session"]!.GetValue<string>();
+        try
+        {
+            Assert.Equal("red", scene["verdict"]!.GetValue<string>());
+            Assert.True(scene["leftUp"]?.GetValue<bool>(), scene.ToJsonString());
+            Assert.Equal("first\nfirst fails", await StatusOfAsync("ScratchTwoRed", session, cancellation));
+        }
+        finally
+        {
+            await StopIfLiveAsync(session);
+        }
+    }
+
+    [Fact(Timeout = TestTimeouts.OwnLaunchMs)]
+    public async Task LeaveUpLeavesNoGameOfASceneWhoseStepEndedItsProcess()
+    {
+        CancellationToken cancellation = TestContext.Current.CancellationToken;
+        string scratch = Path.Combine(_probe.Directory, "scratch");
+        await File.WriteAllTextAsync(
+            Path.Combine(scratch, "scratch_dies.gd"),
+            "extends \"res://scratch/scratch_probe.gd\"\n\n\nfunc _init() -> void:\n"
+                + "\tadd_step(\"dies\", func() -> void: OS.kill(OS.get_process_id()))\n",
+            cancellation
+        );
+        await File.WriteAllTextAsync(
+            Path.Combine(scratch, "ScratchDies.tscn"),
+            "[gd_scene format=3]\n\n[ext_resource type=\"Script\" path=\"res://scratch/scratch_dies.gd\" id=\"1_script\"]\n\n"
+                + "[node name=\"ScratchDies\" type=\"Node\"]\nscript = ExtResource(\"1_script\")\n",
+            cancellation
+        );
+
+        JsonObject scene = Single(await RunAsync(_probe.Directory, ["ScratchDies"], new ScratchOptions(LeaveUp: true), cancellation));
+
+        Assert.Equal("red", scene["verdict"]!.GetValue<string>());
+        Assert.False(scene.ContainsKey("leftUp"), scene.ToJsonString());
+        Assert.Empty(_harness.Sessions.List(includeStopped: false));
+    }
+
+    [Theory(Timeout = TestTimeouts.OwnLaunchMs)]
+    [InlineData("ScratchBootError", "red")]
+    [InlineData("ScratchNoSteps", "no-steps")]
+    public async Task LeaveUpLeavesNoGameOfASceneThatPlayedNoStep(string name, string verdict)
+    {
+        CancellationToken cancellation = TestContext.Current.CancellationToken;
+
+        JsonObject scene = Single(await RunAsync(_probe.Directory, [name], new ScratchOptions(LeaveUp: true), cancellation));
+
+        Assert.Equal(verdict, scene["verdict"]!.GetValue<string>());
+        Assert.False(scene.ContainsKey("leftUp"), scene.ToJsonString());
+        Assert.Empty(_harness.Sessions.List(includeStopped: false));
+    }
+
+    /// <summary>The scratch root's GetStatus, asked of the session's running game.</summary>
+    private async Task<string> StatusOfAsync(string root, string session, CancellationToken cancellation)
+    {
+        RuntimeTools runtime = new(_harness.Sessions, TestCSharp.Unused());
+        string reply = await runtime.CallMethodAsync(root, "GetStatus", session: session, cancellationToken: cancellation);
+        return JsonNode.Parse(reply)!["value"]!.GetValue<string>();
+    }
+
+    private async Task StopIfLiveAsync(string session)
+    {
+        if (_harness.Sessions.List(includeStopped: false).Any(live => live.Name == session))
+        {
+            await _harness.Sessions.StopAsync(session, CancellationToken.None);
+        }
+    }
+
     private static JsonElement Tokens(string json) => JsonSerializer.Deserialize<JsonElement>(json);
 
     private static IEnumerable<int> Indices(JsonNode indices) => indices.AsArray().Select(index => index!.GetValue<int>());

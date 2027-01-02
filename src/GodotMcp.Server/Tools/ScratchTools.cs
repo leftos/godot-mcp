@@ -169,7 +169,7 @@ internal sealed class ScratchTools(SessionRegistry sessions, CSharpBridge csharp
             string[]? scenes = null,
         [Description(
             "{pace, timeScale, userArgs, engineArgs, ceilings, memoryCeilings, prepare, details, parallel, session, keepGoing, "
-                + "steps, listSteps, background, only, watch, windowed, audible, userData}: pace in seconds for every "
+                + "steps, listSteps, background, only, watch, windowed, audible, userData, leaveUp}: pace in seconds for every "
                 + "step (else scratch.pace's for the step, else for the scene, else 0.5); an until step's hang guard is 15 s of "
                 + "load-adjusted time unless its scratch.pace step entry, else its scene entry, sets a guard (above 15 s, at most "
                 + "120 s), which options.pace leaves as it is; timeScale the games' time scale, from 0.01 to "
@@ -206,7 +206,9 @@ internal sealed class ScratchTools(SessionRegistry sessions, CSharpBridge csharp
                 + "true plays each scene in a hidden, off-screen window instead of headless, so screenshots, capture_frames and "
                 + "watch work on its session (name it in a background run); paces, untils and verdicts are the same. "
                 + "userData \"real\", \"scratch\" or {\"seed\": \"<folder>\"} gives each scene's game a user:// of its own "
-                + "(else scratch.userData, else the top-level userData, else the real one)."
+                + "(else scratch.userData, else the top-level userData, else the real one); leaveUp true leaves the one scene's game "
+                + "running after its last played step (one scene in one batch, not with listSteps or watch), its result leftUp: true, "
+                + "for the other tools to drive until stop_project."
         )]
             ScratchOptions? options = null,
         CancellationToken cancellationToken = default
@@ -511,6 +513,7 @@ internal sealed class ScratchTools(SessionRegistry sessions, CSharpBridge csharp
             Parallel = Math.Max(1, Math.Min(options.Parallel ?? scratch.Parallel, plans.Count)),
             Listed = scenes is not null,
             ListSteps = listSteps,
+            LeaveUp = CheckLeaveUp(options, plans),
             SessionPrefix = prefix,
             KeepGoing = options.KeepGoing ?? false,
             Steps = steps,
@@ -544,6 +547,37 @@ internal sealed class ScratchTools(SessionRegistry sessions, CSharpBridge csharp
             : options.Background is true ? "background"
             : null;
         return beside is null ? true : throw new McpException($"options.listSteps plays no step, so it takes no options.{beside}");
+    }
+
+    /// <summary>options.leaveUp as the plan holds it; false when left out.</summary>
+    /// <exception cref="McpException">
+    /// options.leaveUp is true with options.listSteps or options.watch, or in a run of more than one scene or batch.
+    /// </exception>
+    private static bool CheckLeaveUp(ScratchOptions options, List<ScratchScenePlan> plans)
+    {
+        if (options.LeaveUp is not true)
+        {
+            return false;
+        }
+
+        if (options.ListSteps is true)
+        {
+            throw new McpException("options.leaveUp needs a played step, so it takes no options.listSteps");
+        }
+
+        if (options.Watch is not null)
+        {
+            throw new McpException(
+                "options.leaveUp takes no options.watch, whose timeline ends at the game's quit; "
+                    + "start a watch on the session once the run has returned"
+            );
+        }
+
+        return plans.Count == 1
+            ? true
+            : throw new McpException(
+                $"options.leaveUp leaves one game running, so the run must play one scene in one batch; this one plays {plans.Count}"
+            );
     }
 
     /// <summary>options.audible as the plan holds it; false when left out.</summary>
@@ -1781,7 +1815,16 @@ internal sealed record ScratchOptions(
             + "with that folder copied into each scene's user:// first. godot-mcp.json's scratch.userData is used when this is "
             + "left out, else its top-level userData. Refused on macOS."
     )]
-        JsonElement? UserData = null
+        JsonElement? UserData = null,
+    [property: Description(
+        "true leaves the scene's game running after its last played step (at least one), for a run of one scene in one batch, so "
+            + "the other tools can drive the state the steps built: the scene's result says leftUp: true and names its session, "
+            + "and stop_project ends it. The game stays up after a red step too, not after a kill or when it quit by itself. Its "
+            + "exit is not judged: no exit code, leaks, quit lines or missing expect lines. The memory ceiling ends with the steps. "
+            + "With capture.folder its log is not copied, since the game still writes it. Refused with listSteps or watch. "
+            + "Default false."
+    )]
+        bool? LeaveUp = null
 );
 
 /// <summary>run_scratches' options.capture: the steps a windowed run takes a screenshot at.</summary>

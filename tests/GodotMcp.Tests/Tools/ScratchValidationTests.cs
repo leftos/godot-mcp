@@ -525,6 +525,56 @@ public sealed class ScratchValidationTests : IDisposable
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void LeaveUpIsAcceptedForOneSceneWithStepsOrWithoutAndCarriedOntoThePlan(bool steps)
+    {
+        ScratchOptions options = new(LeaveUp: true, Steps: steps ? Tokens("[0]") : null);
+
+        Assert.True(Plan(["res://Other.tscn"], options).LeaveUp);
+    }
+
+    [Fact]
+    public void LeaveUpIsAcceptedWithABackgroundRun() =>
+        Assert.True(Plan(["res://Other.tscn"], new ScratchOptions(LeaveUp: true, Background: true)).LeaveUp);
+
+    [Fact]
+    public void LeaveUpIsOffByDefault() => Assert.False(Plan(["res://Other.tscn"]).LeaveUp);
+
+    [Fact]
+    public void LeaveUpWithTwoScenesIsRefused() =>
+        Assert.Equal(
+            "options.leaveUp leaves one game running, so the run must play one scene in one batch; this one plays 2",
+            Refused(() => Plan(["res://Other.tscn", "res://Scratch/Beta.tscn"], new ScratchOptions(LeaveUp: true)))
+        );
+
+    [Fact]
+    public void LeaveUpWithASceneOfTwoBatchesIsRefused() =>
+        Assert.Equal(
+            "options.leaveUp leaves one game running, so the run must play one scene in one batch; this one plays 2",
+            Refused(() => Plan(["res://Other.tscn"], new ScratchOptions(LeaveUp: true, Steps: Tokens("""{ "Other": [[0], [1]] }"""))))
+        );
+
+    [Fact]
+    public void LeaveUpWithListStepsIsRefused() =>
+        Assert.Equal(
+            "options.leaveUp needs a played step, so it takes no options.listSteps",
+            Refused(() => Plan(["res://Other.tscn"], new ScratchOptions(LeaveUp: true, ListSteps: true)))
+        );
+
+    [Fact]
+    public void LeaveUpWithWatchIsRefused()
+    {
+        ScratchOptions options = new(LeaveUp: true, Watch: new ScratchWatchOptions(new WatchTracks(Monitors: ["frame_ms"])));
+
+        Assert.Equal(
+            "options.leaveUp takes no options.watch, whose timeline ends at the game's quit; "
+                + "start a watch on the session once the run has returned",
+            Refused(() => Plan(["res://Other.tscn"], options))
+        );
+    }
+
+    [Theory]
     [InlineData(0.01)]
     [InlineData(0.5)]
     [InlineData(100.0)]

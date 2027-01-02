@@ -215,7 +215,7 @@ internal sealed partial class GodotSession(SessionSpec spec, SessionRegistry reg
     /// <summary>Completes when the handler of the current run's exit has finished, its folder released or kept; for tests.</summary>
     internal Task ExitHandled => _exitHandled.Task;
 
-    /// <summary>The run the server started for the session, the one whose exit <see cref="OnRunExitedAsync"/> handles; for tests.</summary>
+    /// <summary>The run the server started for the session, the one whose exit <see cref="OnRunExitedAsync"/> handles.</summary>
     internal GodotRun? CurrentRun => _run;
 
     /// <summary>Whether the session is starting, its run is running, or its attached game is still connected.</summary>

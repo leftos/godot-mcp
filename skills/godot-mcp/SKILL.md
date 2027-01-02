@@ -142,6 +142,8 @@ An object `{"<Scene>": [...]}` gives each scene its own list and a scene it leav
 
 `options.steps` also plays the steps the scene's `scratch.setup` entry declares, which come back as `setup` beside `selected`.
 
+To drive on from the state the steps built, add `options.leaveUp: true` to a run of one scene: its game stays running, the result says `leftUp: true`, and the other tools take its `session`. End it with `stop_project {session}` before the next run.
+
 To learn a scene's step indices first, `options.listSteps: true` boots each scene and returns it as `listed` with its whole `stepList`, playing no step.
 
 `GetStatus()` returns the step's name, a newline, then its status (`"barriers\n3/3 checks passed"`); that second line is the step's `status` in the result, and a one-line text is the status whole. With `options.details` compact a green step is its compact line alone, the status after its ` | ` ahead of the `[scratch]` notes.

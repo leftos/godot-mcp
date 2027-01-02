@@ -142,6 +142,9 @@ internal sealed record ScratchObservation(string Scene, string Session, double P
     /// <summary>options.listSteps: the scene was booted and its steps read, none played.</summary>
     public bool Listed { get; init; }
 
+    /// <summary>options.leaveUp: the scene's game was left running after its last played step, its exit not judged.</summary>
+    public bool LeftUp { get; init; }
+
     /// <summary>The batch's place among the scene's batches, 0-based, when options.steps gave it several; null otherwise.</summary>
     public int? Batch { get; init; }
 
@@ -434,6 +437,10 @@ internal sealed record ScratchSceneResult(string Scene, string Verdict, ScratchS
     [JsonConverter(typeof(ScratchStepListConverter))]
     public IReadOnlyList<ScratchStepResult>? Details { get; init; }
 
+    /// <summary>true when options.leaveUp left the scene's game running for the other tools; absent otherwise.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? LeftUp { get; init; }
+
     public required ScratchExit Exit { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -581,7 +588,7 @@ internal static partial class ScratchVerdict
     {
         List<string>? missing = Missing(seen, rules.Expect, rules.Patterns);
         (string verdict, ScratchFailure? failedAt) = Underlying(seen, rules.Patterns, rules.DetailChars, missing);
-        string shown = Known(verdict, failedAt, rules.Known, PlayedInPart(seen));
+        string shown = Known(verdict, failedAt, rules.Known, PlayedInPart(seen) || seen.LeftUp);
         return new ScratchSceneResult(
             seen.Scene,
             shown,
@@ -598,6 +605,7 @@ internal static partial class ScratchVerdict
             StepList = StepList(seen),
             TimeScale = seen.TimeScale,
             ExitHold = seen.ExitHold,
+            LeftUp = seen.LeftUp ? true : null,
             PeakPrivateMb = seen.PeakPrivateMb,
             Log = seen.Log,
             PaceReason = shown is Red or Killed ? PaceReasonAt(seen, failedAt, rules.PaceReason) : null,
@@ -877,8 +885,8 @@ internal static partial class ScratchVerdict
 
     /// <summary>
     /// The verdict shown for a scene the profile knows to fail; one that failed before any step is red, never known. A green one
-    /// is known-now-green only when the call selected every step: options.steps selecting fewer says nothing of the known failure,
-    /// so it stays known.
+    /// is known-now-green only when the call selected every step and stopped the game: options.steps selecting fewer, or a game
+    /// options.leaveUp left up with its exit unjudged, says nothing of the known failure, so it stays known.
     /// </summary>
     private static string Known(string verdict, ScratchFailure? failedAt, string? known, bool partial) =>
         known is null || failedAt is { Index: < 0 } ? verdict
@@ -968,7 +976,7 @@ internal static partial class ScratchVerdict
     /// <summary>
     /// One entry per expected pattern no line of the scene's output (launch, steps and exit) matched, in the order expected; null
     /// when every one matched, or the scene is not judged for them: it expects none, was killed, refused or red at the boot, has
-    /// no steps, options.steps played only part of it, or options.listSteps played none.
+    /// no steps, options.steps played only part of it, options.listSteps played none, or options.leaveUp left its game up.
     /// </summary>
     private static List<string>? Missing(ScratchObservation seen, IReadOnlyList<ScratchPattern> expect, IReadOnlyList<ScratchPattern> patterns)
     {
@@ -984,7 +992,7 @@ internal static partial class ScratchVerdict
     }
 
     private static bool JudgedForExpected(ScratchObservation seen, IReadOnlyList<ScratchPattern> patterns) =>
-        BeforeAnyStep(seen, patterns) is null && seen.Total > 0 && !PlayedInPart(seen) && !seen.Listed;
+        BeforeAnyStep(seen, patterns) is null && seen.Total > 0 && !PlayedInPart(seen) && !seen.Listed && !seen.LeftUp;
 
     /// <summary>
     /// The entry of an expected pattern no line matched, with the reason, the lines the output buffer dropped and a timeout on a

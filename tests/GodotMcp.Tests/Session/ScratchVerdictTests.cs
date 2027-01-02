@@ -992,6 +992,43 @@ public sealed class ScratchVerdictTests
     }
 
     [Fact]
+    public void ALeftUpSceneIsNotJudgedForItsExpectedLines()
+    {
+        ScratchRules rules = Plain with { Expect = [Expected("^bye$")] };
+
+        ScratchSceneResult result = ScratchVerdict.Judge(LeftUp(Step(0)), rules);
+
+        Assert.Equal(ScratchVerdict.Green, result.Verdict);
+        Assert.Null(result.Exit.Missing);
+    }
+
+    [Fact]
+    public void ALeftUpKnownSceneThatPlayedEveryStepGreenIsNotKnownNowGreen()
+    {
+        ScratchSceneResult result = ScratchVerdict.Judge(LeftUp(Step(0)), Plain with { Known = "flaky tray" });
+
+        Assert.Equal(ScratchVerdict.KnownRed, result.Verdict);
+    }
+
+    [Fact]
+    public void ALeftUpSceneWithAnErrorAfterItsLastStepIsRed()
+    {
+        ScratchSceneResult result = ScratchVerdict.Judge(LeftUp(Step(0)) with { AfterError = "late (res://a.gd:3)" }, Plain);
+
+        Assert.Equal(ScratchVerdict.Red, result.Verdict);
+    }
+
+    [Fact]
+    public void LeftUpIsInTheJsonOnlyWhenTheGameWasLeftUp()
+    {
+        JsonObject left = Json(ScratchVerdict.Judge(LeftUp(Step(0)), Plain));
+        JsonObject stopped = Json(ScratchVerdict.Judge(Seen(Step(0)), Plain));
+
+        Assert.True(left["leftUp"]!.GetValue<bool>());
+        Assert.False(stopped.ContainsKey("leftUp"), stopped.ToJsonString());
+    }
+
+    [Fact]
     public void AKnownSceneThatGoesGreenIsKnownNowGreenAndCountsAsRed()
     {
         ScratchSceneResult result = ScratchVerdict.Judge(Seen(Step(0)), Plain with { Known = "flaky tray" });
@@ -2888,6 +2925,8 @@ public sealed class ScratchVerdictTests
 
     private static ScratchObservation Seen(params ScratchStep[] steps) =>
         new("Scene", "probe.scratch-Scene", 0.5, steps.Length) { Steps = steps, ExitCode = 0 };
+
+    private static ScratchObservation LeftUp(params ScratchStep[] steps) => Seen(steps) with { ExitCode = null, LeftUp = true };
 
     private const string ClosedError = "wait_for 3000 game ms failed: The bridge closed the connection.";
 

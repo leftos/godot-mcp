@@ -160,6 +160,9 @@ internal sealed record ScratchPlan(
     /// <summary>options.listSteps: every scene is booted and its steps read, none played; false when left out.</summary>
     public bool ListSteps { get; init; }
 
+    /// <summary>options.leaveUp: the one scene's game stays running after its last played step; false when left out.</summary>
+    public bool LeaveUp { get; init; }
+
     public required string SessionPrefix { get; init; }
 
     /// <summary>Whether a scene plays on past a step that failed on a pushed error or a matching line.</summary>
@@ -580,6 +583,7 @@ internal sealed class ScratchRun
     private List<string> _paceLines = [];
     private string? _afterError;
     private bool _afterClosed;
+    private bool _handedOver;
     private long _feedMark;
 
     /// <summary>
@@ -1613,7 +1617,7 @@ internal sealed class ScratchRun
         finally
         {
             _deadline?.Dispose();
-            if (_session is { HasGame: true } live)
+            if (!_handedOver && _session is { HasGame: true } live)
             {
                 await live.StopAsync(CancellationToken.None);
             }
@@ -1649,6 +1653,39 @@ internal sealed class ScratchRun
         }
 
         ScratchObservation seen = await WalkAsync(session, cancellationToken);
+        return HandOver(session, seen, cancellationToken) ?? await StopAndReadAsync(session, seen);
+    }
+
+    /// <summary>
+    /// With options.leaveUp, what was seen of a scene whose game is left running for the other tools, no exit read of it; null
+    /// when the game is to be stopped: the scene was killed or refused or played no step, or its game ended by itself.
+    /// </summary>
+    private ScratchObservation? HandOver(GodotSession session, ScratchObservation seen, CancellationToken cancellationToken)
+    {
+        if (!WalkLeavesUp(seen) || !GameIsThere(session, seen))
+        {
+            return null;
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        _handedOver = true;
+        _observer?.SessionLeftUp(_index, session);
+        return seen with { ExitLines = [.. _paceLines], Warnings = [.. _warnings], LeftUp = true };
+    }
+
+    /// <summary>Whether the walk is one to leave up: asked for, neither killed nor refused, and with a step played.</summary>
+    private bool WalkLeavesUp(ScratchObservation seen) => _plan.LeaveUp && seen.Kill is null && seen.Refusal is null && _steps.Count > 0;
+
+    /// <summary>
+    /// Whether there is a game to leave: its process runs and its bridge is open (a game that ended during a step closes the
+    /// bridge while its console wrapper still unwinds), and it did not close the connection in the wait after the last step.
+    /// </summary>
+    private static bool GameIsThere(GodotSession session, ScratchObservation seen) =>
+        session.HasGame && session.CurrentRun?.Connection is { IsOpen: true } && !seen.AfterClosed;
+
+    /// <summary>Stops the scene's game and adds to what was seen of the scene what its exit showed.</summary>
+    private async Task<ScratchObservation> StopAndReadAsync(GodotSession session, ScratchObservation seen)
+    {
         StopResult stopped = await StopTakingWatchAsync(session);
         KeepLog();
         (OutputPage stdout, OutputPage stderr, _) = Output(session);

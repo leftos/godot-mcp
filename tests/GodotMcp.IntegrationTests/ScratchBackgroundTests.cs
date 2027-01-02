@@ -182,6 +182,33 @@ public sealed partial class ScratchBackgroundTests : IAsyncDisposable
         Assert.StartsWith("[godot-mcp] scratch step 1 end ", wait["before"]?["line"]?.GetValue<string>() ?? "", StringComparison.Ordinal);
     }
 
+    [Fact(Timeout = TestTimeouts.OwnLaunchMs)]
+    public async Task ABackgroundRunWithLeaveUpEndsDoneAndLeavesItsGameToAnUnnamedCall()
+    {
+        CancellationToken cancellation = TestContext.Current.CancellationToken;
+        ScratchOptions options = new(Pace: 1, Background: true, LeaveUp: true);
+        JsonObject started = JsonNode.Parse(await _scratch.RunScratchesAsync(_probe.Directory, [Scene], options, cancellation))!.AsObject();
+        try
+        {
+            await WaitForCompletionAsync(started, cancellation);
+            RuntimeTools runtime = new(_harness.Sessions, TestCSharp.Unused());
+
+            string reply = await runtime.CallMethodAsync(Scene, "GetStatus", cancellationToken: cancellation);
+
+            Assert.Equal("close\nclosed", JsonNode.Parse(reply)!["value"]!.GetValue<string>());
+            JsonObject status = ReadStatus(started);
+            Assert.Equal("done", status["state"]!.GetValue<string>());
+            Assert.True(ScratchRunnerTests.Single(status["result"]!.AsObject())["leftUp"]?.GetValue<bool>(), status.ToJsonString());
+        }
+        finally
+        {
+            foreach (string live in _harness.Sessions.List(includeStopped: false).Select(session => session.Name).ToList())
+            {
+                await _harness.Sessions.StopAsync(live, CancellationToken.None);
+            }
+        }
+    }
+
     // ScratchUntilReleased holds its first step until the test writes its release file, so its quiet scratch session is live
     // through the drive's start and restart, which a scratch session no longer binds to its quiet and pad settings. Its step's
     // 120 s pace is a cap that turns the run red, never green, should the release not come.

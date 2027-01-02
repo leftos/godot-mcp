@@ -21,6 +21,9 @@ internal interface IScratchRunObserver
 
     void SessionHeld(int scene, GodotSession session);
 
+    /// <summary>options.leaveUp handed the session over: its game stays running for the other tools, so the run's hold on it ends.</summary>
+    void SessionLeftUp(int scene, GodotSession session);
+
     void StepStarted(int scene, int step, string name, int total, double remainingSecondsAtMost);
 
     /// <summary>A scene's verdict; with <paramref name="playsAgain"/>, its first verdict, which a replay alone will settle.</summary>
@@ -140,6 +143,7 @@ internal sealed partial class ScratchBackgroundRun : IScratchRunObserver
     private readonly double? _timeScale;
     private readonly CancellationTokenSource _cancel = new();
     private readonly List<GodotSession> _held = [];
+    private GodotSession? _leftUp;
     private readonly TaskCompletionSource _finalWritten = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private string _runId;
     private string _updatedAt;
@@ -506,6 +510,16 @@ internal sealed partial class ScratchBackgroundRun : IScratchRunObserver
         _owner.Hold(session);
     }
 
+    public void SessionLeftUp(int scene, GodotSession session)
+    {
+        lock (_gate)
+        {
+            _leftUp = session;
+        }
+
+        _owner.Release(session);
+    }
+
     public void StepStarted(int scene, int step, string name, int total, double remainingSecondsAtMost) =>
         Event(
             scene,
@@ -601,6 +615,7 @@ internal sealed partial class ScratchBackgroundRun : IScratchRunObserver
             return;
         }
 
+        StopLeftUp();
         WriteFinal(final, budget);
         lock (_gate)
         {
@@ -608,6 +623,38 @@ internal sealed partial class ScratchBackgroundRun : IScratchRunObserver
         }
 
         _finalWritten.TrySetResult();
+    }
+
+    /// <summary>
+    /// A run that ends stopped or failed has no result that names the game options.leaveUp handed over, so that game is stopped,
+    /// before the final status says the run has ended. An interrupted run's is stopped by the server's exit, as every game is.
+    /// </summary>
+    [SuppressMessage(
+        "Design",
+        "CA1031:Do not catch general exception types",
+        Justification = "A stop that fails, whatever it throws, must not keep the run from its final state and completion line."
+    )]
+    private void StopLeftUp()
+    {
+        GodotSession? left;
+        lock (_gate)
+        {
+            left = _reason is ScratchEnd.Stopped or ScratchEnd.Failed ? _leftUp : null;
+        }
+
+        if (left is not { HasGame: true })
+        {
+            return;
+        }
+
+        try
+        {
+            left.StopAsync(CancellationToken.None).GetAwaiter().GetResult();
+        }
+        catch (Exception e)
+        {
+            _io.Errors.WriteLine($"godot-mcp: background scratch run {RunId} could not stop the game it left up in {left.Name}: {e}");
+        }
     }
 
     /// <summary>Records the ending's reason unless one came first, gives playing scenes the run's word, and freezes the snapshot.</summary>
