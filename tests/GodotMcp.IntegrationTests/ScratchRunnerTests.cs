@@ -240,7 +240,7 @@ public sealed class ScratchRunnerTests : ScratchRunBase
     [Fact(Timeout = TestTimeouts.OwnLaunchMs)]
     public async Task AnErrorInThePaceAfterTheLastStepIsRedInTheExit()
     {
-        string profile = """{ "scratch": { "folder": "scratch", "patterns": [], "pace": { "ScratchLateError": 2 } } }""";
+        string profile = """{ "scratch": { "folder": "scratch", "patterns": [], "pace": { "ScratchLateError": 0.5 } } }""";
         await File.WriteAllTextAsync(Path.Combine(_probe.Directory, ProjectProfile.FileName), profile, TestContext.Current.CancellationToken);
 
         JsonObject scene = Single(await RunAsync(_probe.Directory, ["ScratchLateError"], options: null, TestContext.Current.CancellationToken));
@@ -273,8 +273,9 @@ public sealed class ScratchRunnerTests : ScratchRunBase
     public async Task TwoRunsOfOneSceneKeepTwoLogs()
     {
         CancellationToken cancellation = TestContext.Current.CancellationToken;
-        string first = GreenLog(await RunAsync(_probe.Directory, ["ScratchGreen"], options: null, cancellation));
-        string second = GreenLog(await RunAsync(_probe.Directory, ["ScratchGreen"], options: null, cancellation));
+        ScratchOptions quick = new(Pace: 0.1);
+        string first = GreenLog(await RunAsync(_probe.Directory, ["ScratchGreen"], quick, cancellation));
+        string second = GreenLog(await RunAsync(_probe.Directory, ["ScratchGreen"], quick, cancellation));
 
         Assert.True(File.Exists(first), first);
         Assert.True(File.Exists(second), second);

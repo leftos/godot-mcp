@@ -107,7 +107,7 @@ public sealed class ScratchPaceRunTests : ScratchRunBase
 
         Assert.Equal("red", scene["verdict"]!.GetValue<string>());
         Assert.Null(scene["failedAt"]);
-        Assert.Equal([100, 2000], scene["details"]!.AsArray().Select(step => step!["gameMs"]!.GetValue<int>()));
+        Assert.Equal([100, 500], scene["details"]!.AsArray().Select(step => step!["gameMs"]!.GetValue<int>()));
         Assert.Contains("error in the last step's pace after it", scene["exit"]!["error"]!.GetValue<string>(), StringComparison.Ordinal);
     }
 

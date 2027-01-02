@@ -41,9 +41,9 @@ watchdog.
            the integration tests against the real Godot (GODOT_PATH, else a Godot*console*.exe on PATH), in the class
            groups of the table at the top of this script, which run in the lanes of the table below it: timing
            (lifecycle, watchdog, input, time, recording, capture: the groups that assert wall-clock times), scratch
-           (scratch, scratchfolder, scratchparallel, scratchuntil), build (prep, scene, csharp, editorcs, scratchpace),
+           (scratch, scratchfolder, scratchparallel), build (prep, scene, csharp, editorcs, scratchpace),
            untimed (sessions, attach, headless, nodes, editor) and runtime (reads, stopping, scratchsteps,
-           scratchbackground). It first checks that every
+           scratchbackground, scratchuntil). It first checks that every
            `public sealed class <Name>Tests` in tests/GodotMcp.IntegrationTests is in exactly one group, every listed
            class exists, every group is in exactly one lane that names only groups, and the heavy groups and rules
            tables name only groups, and stops with status 1 before running anything when not.
@@ -300,10 +300,10 @@ $itestGroups = [ordered]@{
 # group is in exactly one lane; itest refuses to run while one is not.
 $itestLanes = [ordered]@{
     timing  = @('lifecycle', 'watchdog', 'input', 'time', 'recording', 'capture')
-    scratch = @('scratch', 'scratchfolder', 'scratchparallel', 'scratchuntil')
+    scratch = @('scratch', 'scratchfolder', 'scratchparallel')
     build   = @('prep', 'scene', 'csharp', 'editorcs', 'scratchpace')
     untimed = @('sessions', 'attach', 'headless', 'nodes', 'editor')
-    runtime = @('reads', 'stopping', 'scratchsteps', 'scratchbackground')
+    runtime = @('reads', 'stopping', 'scratchsteps', 'scratchbackground', 'scratchuntil')
 }
 # The groups whose tests run dotnet builds of the CsProbe project on top of their Godot runs: each takes a heavy gate
 # slot, in whichever lane it runs, and every other group a light one.

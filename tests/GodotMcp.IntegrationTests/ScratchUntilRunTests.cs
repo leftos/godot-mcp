@@ -88,15 +88,15 @@ public sealed class ScratchUntilRunTests : IAsyncDisposable
     }
 
     // ScratchUntilNever's until never holds, so its first step hangs at its until's hang guard, on a harness of the test's own
-    // whose guard is 3 s: the bridge ends the wait at 15 s of game time, 5 times the guard, while the server's release stays on
+    // whose guard is 1 s: the bridge ends the wait at 5 s of game time, 5 times the guard, while the server's release stays on
     // the harness's 10-minute floor, so only the bridge's event ends it. Every other case runs on the class harness's guard.
     [Fact(Timeout = TestTimeoutMs)]
     public async Task AnUntilThatNeverHoldsHangsAtItsGuardIsRedAndTheSceneStopsThereEvenWhenKeepingGoing()
     {
-        await using SessionHarness harness = new(launchesUnfocused: false, productionGraces: false, TimeSpan.FromSeconds(3));
+        await using SessionHarness harness = new(launchesUnfocused: false, productionGraces: false, TimeSpan.FromSeconds(1));
         ScratchTools scratch = new(harness.Sessions, TestCSharp.Unused());
         const string Error =
-            "step 0 'wait': its until hung at its guard of 3 s of load-adjusted time (its condition never held); check the "
+            "step 0 'wait': its until hung at its guard of 1 s of load-adjusted time (its condition never held); check the "
             + "condition GetStepUntil gives";
         CancellationToken cancellation = TestContext.Current.CancellationToken;
         JsonObject stopped = ScratchRunnerTests.Single(await RunAsync(scratch, ["ScratchUntilNever"], options: null, cancellation));

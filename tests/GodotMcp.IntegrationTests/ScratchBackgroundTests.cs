@@ -10,7 +10,7 @@ namespace GodotMcp.IntegrationTests;
 
 /// <summary>
 /// run_scratches with options.background and scratch_status, in the real Godot, on the InputProbe fixture's ScratchGreen scene
-/// (and its scratch_until ScratchUntilReleased, for a windowed drive beside a run the test holds live):
+/// and its scratch_until ScratchUntilReleased, for the runs a test holds live until it releases them:
 /// a run that returns at once and finishes done, a stop mid-run, a second run refused while one is live, and the server's exit
 /// mid-run. Each fact is judged by the order of the run's states and lines, never by its times. It shares
 /// <see cref="ScratchRunnerTests"/>' helpers.
@@ -46,13 +46,15 @@ public sealed partial class ScratchBackgroundTests : IAsyncDisposable
     public async Task ABackgroundRunReturnsAtOnceShowsItsPlayingSceneAndEndsWithItsCompletionLineAndTheSyncResultsShape()
     {
         CancellationToken cancellation = TestContext.Current.CancellationToken;
-        JsonObject started = await StartAsync(pace: 5, cancellation);
+        CopyReleasedScene();
+        JsonObject started = await StartReleasedAsync(cancellation);
         string runId = started["runId"]!.GetValue<string>();
-        Assert.Equal([Scene], started["scenes"]!.AsArray().Select(scene => scene!.GetValue<string>()));
+        Assert.Equal([Released], started["scenes"]!.AsArray().Select(scene => scene!.GetValue<string>()));
         Assert.Equal(ScratchBackgroundRun.StatusPath(_probe.Directory, runId), started["statusFile"]!.GetValue<string>());
 
         JsonObject playing = await WaitForStatusAsync(started, status => SceneState(status) == "playing", cancellation);
         Assert.Equal("running", playing["state"]!.GetValue<string>());
+        await ReleaseAsync(cancellation);
         string completion = await WaitForCompletionAsync(started, cancellation);
         JsonObject status = await StatusAsync(runId, stop: null, cancellation);
         using (var ceiling = CancellationTokenSource.CreateLinkedTokenSource(cancellation))
@@ -67,7 +69,7 @@ public sealed partial class ScratchBackgroundTests : IAsyncDisposable
         }
 
         JsonObject synchronous = JsonNode
-            .Parse(await _scratch.RunScratchesAsync(_probe.Directory, [Scene], new ScratchOptions(Pace: 1), cancellation))!
+            .Parse(await _scratch.RunScratchesAsync(_probe.Directory, [Released], options: null, cancellation))!
             .AsObject();
 
         string expected = $"godot-mcp scratch run {runId} finished: done, passed true, green 1, red 0, killed 0, known 0";
@@ -78,20 +80,22 @@ public sealed partial class ScratchBackgroundTests : IAsyncDisposable
         Assert.Equal(Keys(ScratchRunnerTests.Single(synchronous)), Keys(ScratchRunnerTests.Single(result)));
         Assert.Equal("green", ScratchRunnerTests.Single(result)["verdict"]!.GetValue<string>());
         string[] lines = LogLines(started);
-        Assert.Equal($"godot-mcp scratch run {runId} scene {Scene} start", lines[0]);
-        Assert.Contains($"godot-mcp scratch run {runId} scene {Scene} step 0 open (1 of 3)", lines);
+        Assert.Equal($"godot-mcp scratch run {runId} scene {Released} start", lines[0]);
+        Assert.Contains($"godot-mcp scratch run {runId} scene {Released} step 0 hold (1 of 2)", lines);
     }
 
     [Fact(Timeout = TestTimeouts.OwnLaunchMs)]
     public async Task AStatusCallWithAWaitReturnsWhenTheRunEndsWithNoNote()
     {
         CancellationToken cancellation = TestContext.Current.CancellationToken;
-        JsonObject started = await StartAsync(pace: 5, cancellation);
+        CopyReleasedScene();
+        JsonObject started = await StartReleasedAsync(cancellation);
         string runId = started["runId"]!.GetValue<string>();
 
-        JsonObject waited = JsonNode
-            .Parse(await _scratch.ScratchStatusAsync(_probe.Directory, runId, waitSeconds: 120, cancellationToken: cancellation))!
-            .AsObject();
+        Task<string> waiting = _scratch.ScratchStatusAsync(_probe.Directory, runId, waitSeconds: 120, cancellationToken: cancellation);
+        Assert.False(waiting.IsCompleted, "the status call returned while the run was held");
+        await ReleaseAsync(cancellation);
+        JsonObject waited = JsonNode.Parse(await waiting)!.AsObject();
 
         Assert.Equal(("done", false), (waited["state"]!.GetValue<string>(), waited["live"]!.GetValue<bool>()));
         Assert.Null(waited["waited"]);
@@ -216,15 +220,8 @@ public sealed partial class ScratchBackgroundTests : IAsyncDisposable
     public async Task AWindowedDriveRunsBesideABackgroundScratchRun()
     {
         CancellationToken cancellation = TestContext.Current.CancellationToken;
-        string scratch = Path.Combine(_probe.Directory, "scratch");
-        foreach (string file in new[] { "scratch_until_released.gd", "ScratchUntilReleased.tscn" })
-        {
-            File.Copy(Path.Combine(RepoPaths.InputProbe, "scratch_until", file), Path.Combine(scratch, file));
-        }
-
-        JsonObject started = JsonNode
-            .Parse(await _scratch.RunScratchesAsync(_probe.Directory, [Released], new ScratchOptions(Background: true), cancellation))!
-            .AsObject();
+        CopyReleasedScene();
+        JsonObject started = await StartReleasedAsync(cancellation);
         string runId = started["runId"]!.GetValue<string>();
         await WaitForStatusAsync(started, status => SceneState(status) == "playing", cancellation);
         ProjectTools project = new(_harness.Sessions);
@@ -241,7 +238,7 @@ public sealed partial class ScratchBackgroundTests : IAsyncDisposable
         JsonObject afterLaunch = await StatusAsync(runId, stop: null, cancellation);
         JsonObject restarted = JsonNode.Parse(await project.RestartProjectAsync(session: "drive", cancellationToken: cancellation))!.AsObject();
         JsonObject afterRestart = await StatusAsync(runId, stop: null, cancellation);
-        await File.WriteAllTextAsync(Path.Combine(_probe.Directory, ".godot", "scratch_released.marker"), "released", cancellation);
+        await ReleaseAsync(cancellation);
         await project.StopProjectAsync("drive", cancellationToken: cancellation);
         string completion = await WaitForCompletionAsync(started, cancellation);
 
@@ -258,6 +255,24 @@ public sealed partial class ScratchBackgroundTests : IAsyncDisposable
         JsonNode
             .Parse(await _scratch.RunScratchesAsync(_probe.Directory, [Scene], new ScratchOptions(Pace: pace, Background: true), cancellation))!
             .AsObject();
+
+    private void CopyReleasedScene()
+    {
+        string scratch = Path.Combine(_probe.Directory, "scratch");
+        foreach (string file in new[] { "scratch_until_released.gd", "ScratchUntilReleased.tscn" })
+        {
+            File.Copy(Path.Combine(RepoPaths.InputProbe, "scratch_until", file), Path.Combine(scratch, file));
+        }
+    }
+
+    private async Task<JsonObject> StartReleasedAsync(CancellationToken cancellation) =>
+        JsonNode
+            .Parse(await _scratch.RunScratchesAsync(_probe.Directory, [Released], new ScratchOptions(Background: true), cancellation))!
+            .AsObject();
+
+    /// <summary>Writes the file ScratchUntilReleased's first step waits for.</summary>
+    private Task ReleaseAsync(CancellationToken cancellation) =>
+        File.WriteAllTextAsync(Path.Combine(_probe.Directory, ".godot", "scratch_released.marker"), "released", cancellation);
 
     private async Task<JsonObject> StatusAsync(string runId, bool? stop, CancellationToken cancellation) =>
         JsonNode.Parse(await _scratch.ScratchStatusAsync(_probe.Directory, runId, stop, only: null, waitSeconds: null, cancellation))!.AsObject();

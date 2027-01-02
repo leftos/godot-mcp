@@ -112,7 +112,7 @@ public sealed class ScratchFolderTests : IAsyncDisposable
         JsonArray scenes = result["scenes"]!.AsArray();
         Assert.All(scenes, scene => Assert.Null(scene!["alone"]));
         Assert.Equal(
-            [1, 0.5, 0.1, 0.1, 0.5, 0.5, 0.5, 0.5, 0.1, 2, 0.5, 0.5, 0.5, 0.5, 2, 0.5, 0.5, 0.5, 0.5, 0.5, 0.1, 0.25, 0.1, 0.5, 0.5, 0.5, 0.5],
+            [1, 0.5, 0.1, 0.1, 0.5, 0.5, 0.5, 0.5, 0.1, 0.5, 0.5, 0.5, 0.5, 0.5, 2, 0.5, 0.5, 0.5, 0.5, 0.5, 0.1, 0.25, 0.1, 0.5, 0.5, 0.5, 0.5],
             scenes.Select(scene => scene!["pace"]!.GetValue<double>())
         );
         Assert.Equal("boot", scenes[1]!["failedAt"]!["name"]!.GetValue<string>());

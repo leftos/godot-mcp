@@ -20,7 +20,7 @@
         "reason": "its first step only leaves a note; its last arms a timer 2.5 s past its cut",
         "exitHold": 2
       },
-      "ScratchLateError": 2,
+      "ScratchLateError": 0.5,
       "ScratchMarker": 2,
       "ScratchQuitInHold": { "seconds": 0.1, "reason": "its steps only leave a note and arm the quit", "exitHold": 3 },
       "ScratchShotNever": { "seconds": 2, "reason": "its step restores its state 0.5 s after it, well inside the pace" },
@@ -38,12 +38,13 @@
         "seconds": 0.1,
         "reason": "its first step only leaves a note",
         "steps": {
-          "arm": { "seconds": 2, "reason": "its timer fires 1.5 s into the 2 s wait after it" }
+          "arm": { "seconds": 0.5, "reason": "its timer fires 0.35 s into the 0.5 s wait after it" }
         }
       },
       "ScratchUntilExpression": {
         "seconds": 2,
         "reason": "each step's until holds 0.3 s of game time after it",
+        "exitHold": 0.1,
         "steps": {
           "scaled": { "seconds": 1, "reason": "its until holds at 0.6 s of game time, 1.2 s of real time at time_scale 0.5" }
         }
@@ -73,7 +74,11 @@
           }
         }
       },
-      "ScratchUntilSignal": 2,
+      "ScratchUntilSignal": {
+        "seconds": 2,
+        "reason": "its untils hold at signals its steps emit at once or 0.3 s later; the pace is only their default wait",
+        "exitHold": 0.1
+      },
       "ScratchUntilSlow": {
         "seconds": 0.1,
         "reason": "its until holds a second of game time after the step starts; the pace is only its default wait and exit hold"
