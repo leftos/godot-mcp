@@ -117,7 +117,7 @@ internal sealed partial class RuntimeTools
     {
         if (before.Kind == SnapshotKind.State)
         {
-            StateRequest reread = new(before.Node, before.Keys, before.MaxNodes, before.MaxDepth);
+            StateRequest reread = new(before.Node, before.Keys, before.MaxNodes, before.MaxDepth, before.MaxStateLength);
             (JsonObject shaped, IReadOnlyList<ErrorEntry> stateErrors) = await ReadStateAsync(target, reread, cancellationToken);
             return (StateFlatten.Nodes(shaped), stateErrors);
         }

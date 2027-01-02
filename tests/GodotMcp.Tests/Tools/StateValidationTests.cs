@@ -55,6 +55,38 @@ public sealed class StateValidationTests : IDisposable
     }
 
     [Theory]
+    [InlineData(0)]
+    [InlineData(40001)]
+    public async Task MaxStateLengthOutsideOneToFortyThousandIsRefused(int maxStateLength)
+    {
+        McpException refused = await Assert.ThrowsAsync<McpException>(() =>
+            _tools.GetGameStateAsync(options: new StateOptions(MaxStateLength: maxStateLength), cancellationToken: Token)
+        );
+
+        Assert.Equal($"maxStateLength must be 1 to 40000; got {maxStateLength}.", refused.Message);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(40000)]
+    public void TheStateLengthRangesEndsAreTaken(int maxStateLength)
+    {
+        RuntimeTools.StateRequest request = RuntimeTools.CheckStateRequest(null, new StateOptions(MaxStateLength: maxStateLength));
+
+        Assert.Equal(maxStateLength, request.MaxStateLength);
+    }
+
+    [Fact]
+    public void AKeptReadKeepsTheStateLength()
+    {
+        RuntimeTools.StateRequest request = RuntimeTools.CheckStateRequest(null, new StateOptions(MaxStateLength: 123));
+
+        Snapshot kept = RuntimeTools.KeptState(request, new JsonObject { ["nodes"] = new JsonArray() });
+
+        Assert.Equal(123, kept.MaxStateLength);
+    }
+
+    [Theory]
     [InlineData("")]
     [InlineData("  ")]
     public async Task AnEmptyKeyIsRefused(string key)
@@ -94,7 +126,7 @@ public sealed class StateValidationTests : IDisposable
     {
         RuntimeTools.StateRequest request = RuntimeTools.CheckStateRequest(null, null);
 
-        Assert.Equal(new RuntimeTools.StateRequest(null, null, 50, 4), request);
+        Assert.Equal(new RuntimeTools.StateRequest(null, null, 50, 4, 4000), request);
     }
 
     [Fact]

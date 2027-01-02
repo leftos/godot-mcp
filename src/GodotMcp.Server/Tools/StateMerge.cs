@@ -13,9 +13,6 @@ namespace GodotMcp.Server.Tools;
 /// </summary>
 internal static class StateMerge
 {
-    /// <summary>The most characters of JSON one node's state keeps before it becomes {valuePreview, valueLength}.</summary>
-    internal const int MaxStateLength = 4000;
-
     /// <summary>The characters of JSON the nodes' entries may take; the entries after the one that crosses it are omitted.</summary>
     internal const int MaxNodesLength = 40_000;
 
@@ -32,15 +29,15 @@ internal static class StateMerge
     /// <summary>
     /// {frame, nodes, total, omitted?, hint?} from the bridge's {frame, nodes, total, omitted?, csharp?}: each {path, class, id}
     /// entry filled from the helper's reply in csharp, each state filtered by <paramref name="keys"/> when given and cut past
-    /// <see cref="MaxStateLength"/>, the list held to <see cref="MaxNodesLength"/>, and the hint added when no node is marked
-    /// and <paramref name="hintWhenEmpty"/>.
+    /// <paramref name="maxStateLength"/>, the list held to <see cref="MaxNodesLength"/>, and the hint added when no node is
+    /// marked and <paramref name="hintWhenEmpty"/>.
     /// </summary>
     /// <exception cref="McpException">csharp is not the helper's JSON reply, or the helper refused the read.</exception>
-    public static JsonObject Shape(JsonNode? reply, IReadOnlyList<string>? keys, bool hintWhenEmpty)
+    public static JsonObject Shape(JsonNode? reply, IReadOnlyList<string>? keys, bool hintWhenEmpty, int maxStateLength)
     {
         JsonObject fields = reply as JsonObject ?? [];
         Dictionary<string, JsonObject> answers = HelperEntries(fields["csharp"]);
-        (JsonArray nodes, List<string> moved) = Budget(fields["nodes"] as JsonArray ?? [], keys, answers);
+        (JsonArray nodes, List<string> moved) = Budget(fields["nodes"] as JsonArray ?? [], keys, answers, maxStateLength);
         int total = ReadCount(fields["total"]);
         JsonObject result = new()
         {
@@ -68,7 +65,8 @@ internal static class StateMerge
     private static (JsonArray Nodes, List<string> Moved) Budget(
         JsonArray entries,
         IReadOnlyList<string>? keys,
-        IReadOnlyDictionary<string, JsonObject> answers
+        IReadOnlyDictionary<string, JsonObject> answers,
+        int maxStateLength
     )
     {
         JsonArray nodes = [];
@@ -82,7 +80,7 @@ internal static class StateMerge
                 continue;
             }
 
-            JsonObject shaped = ShapeEntry(Filled(entry, answers), keys);
+            JsonObject shaped = ShapeEntry(Filled(entry, answers), keys, maxStateLength);
             length += shaped.ToJsonString().Length;
             nodes.Add(shaped);
         }
@@ -149,8 +147,12 @@ internal static class StateMerge
         return filled;
     }
 
-    /// <summary>A copy of the entry, its state (when it has one) filtered by <paramref name="keys"/> and cut to a preview.</summary>
-    internal static JsonObject ShapeEntry(JsonObject entry, IReadOnlyList<string>? keys)
+    /// <summary>
+    /// A copy of the entry, its state (when it has one) filtered by <paramref name="keys"/>; a state longer than
+    /// <paramref name="maxStateLength"/> characters of JSON becomes a preview of at most that many, and never more than
+    /// <see cref="RuntimeTools.DefaultMaxStateLength"/>.
+    /// </summary>
+    internal static JsonObject ShapeEntry(JsonObject entry, IReadOnlyList<string>? keys, int maxStateLength)
     {
         JsonObject shaped = entry.DeepClone().AsObject();
         if (!shaped.TryGetPropertyValue("state", out JsonNode? state))
@@ -159,7 +161,9 @@ internal static class StateMerge
         }
 
         JsonNode? kept = keys is null ? state : Filter(state, keys);
-        shaped["state"] = RuntimeTools.ValuePreview(kept, MaxStateLength) ?? kept?.DeepClone();
+        int previewLength = Math.Min(maxStateLength, RuntimeTools.DefaultMaxStateLength);
+        bool tooLong = (kept?.ToJsonString() ?? "null").Length > maxStateLength;
+        shaped["state"] = tooLong ? RuntimeTools.ValuePreview(kept, previewLength) : kept?.DeepClone();
         return shaped;
     }
 

@@ -17,7 +17,7 @@ internal enum SnapshotKind
 /// <see cref="Node"/> is the absolute path it starts from, its nodes keyed by path from it ("." for itself), each its property
 /// values and groups, filtered by <see cref="Properties"/> and <see cref="Ignore"/>. A state read's <see cref="Node"/> is the
 /// node as given (null: the whole tree), its nodes keyed by absolute path, each its state's leaves by dotted path
-/// (<c>StateFlatten</c>), read with <see cref="Keys"/> and <see cref="MaxDepth"/>.
+/// (<c>StateFlatten</c>), read with <see cref="Keys"/>, <see cref="MaxDepth"/> and <see cref="MaxStateLength"/>.
 /// </summary>
 internal sealed record Snapshot(SnapshotKind Kind, string? Node, int MaxNodes, JsonObject Nodes)
 {
@@ -32,6 +32,9 @@ internal sealed record Snapshot(SnapshotKind Kind, string? Node, int MaxNodes, J
 
     /// <summary>A state read's levels of nested values written.</summary>
     public int MaxDepth { get; init; }
+
+    /// <summary>A state read's most characters of JSON one node's state keeps before it is cut to a preview.</summary>
+    public int MaxStateLength { get; init; }
 }
 
 /// <summary>

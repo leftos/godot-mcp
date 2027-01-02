@@ -62,13 +62,18 @@ public sealed class SnapshotStoreTests
     {
         SnapshotStore store = new();
         store.Add(Capture("/root/A"));
-        Snapshot read = new(SnapshotKind.State, null, 50, []) { Keys = ["hp"], MaxDepth = 4 };
+        Snapshot read = new(SnapshotKind.State, null, 50, [])
+        {
+            Keys = ["hp"],
+            MaxDepth = 4,
+            MaxStateLength = 5000,
+        };
 
         string id = store.Add(read);
 
         Assert.Equal("s2", id);
         Snapshot held = store.Find(id)!;
-        Assert.Equal((SnapshotKind.State, null, 50, 4), (held.Kind, held.Node, held.MaxNodes, held.MaxDepth));
+        Assert.Equal((SnapshotKind.State, null, 50, 4, 5000), (held.Kind, held.Node, held.MaxNodes, held.MaxDepth, held.MaxStateLength));
         Assert.Equal(["hp"], held.Keys!);
         Assert.Equal(SnapshotKind.Subtree, store.Find("s1")!.Kind);
     }

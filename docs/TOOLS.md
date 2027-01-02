@@ -2200,13 +2200,15 @@ A `click` releases one frame after its press; a `drag` or a held `mouse_button` 
 
 - **Does:** reads the game's own state in one frame: every node in the `mcp_state` group, in tree order, with what its `_mcp_state()` returns: `{frame, nodes: [{path, class, state} | {path, class, error}], total, omitted?: {count, paths}, hint?, errors?}`.
 
-  `frame` is the engine's process frame count at the read; `total` counts every marked node (under `node` when given); `omitted` counts the nodes left out past `maxNodes` or the 40000-character budget of the list and names the first 20. A node's JSON keys arrive sorted. `node` reads only the marked nodes at or under it.
+  `frame` is the engine's process frame count at the read; `total` counts every marked node (under `node` when given); `omitted` counts the nodes left out past `maxNodes` or the 40000-character budget of the list (the node that crosses it is kept whole) and names the first 20. A node's JSON keys arrive sorted. `node` reads only the marked nodes at or under it.
 
-  `options {keys, maxNodes, maxDepth}`: `keys` keeps only those keys or dotted paths of each state (`seats[0].hp`), returned flat under the key as given, a missing one left out and one cut by `maxDepth` given as its depth marker.
+  `options {keys, maxNodes, maxDepth, maxStateLength, keep}`: `keys` keeps only those keys or dotted paths of each state (`seats[0].hp`), returned flat under the key as given, a missing one left out and one cut by `maxDepth` given as its depth marker.
 
   `maxNodes` 1 to 500 (50 by default), counted in tree order before any node is read.
 
   `maxDepth` 1 to 8 (4 by default), a deeper Dictionary or Array written as `"<depth limit: Dictionary>"`.
+
+  `maxStateLength` 1 to 40000 (4000 by default), the most characters of JSON one node's state may take after `keys`. A longer state comes back as `{valuePreview, valueLength}`, the preview at most 4000 characters: raise it to read the state whole, and read one past 40000 characters in parts with `keys`.
 
   Past 5000 values written for one node the walk stops: the collection it is in ends with one `"<size limit>"` (a Dictionary maps its next key to it and leaves the rest out), and so does each collection around it, so shared references cannot multiply.
 
@@ -2228,7 +2230,7 @@ A `click` releases one frame after its press; a `drag` or a held `mouse_button` 
 
   One C# node's failure never blanks the others.
 
-  A `null` return reads as `state: null`. A state over 4000 characters comes back as `{valuePreview, valueLength}`. The bridge's own nodes are never read. A marked node an earlier node's state method freed is skipped, still counted in `total`. A whole-tree read that finds no marked node returns an empty list and a `hint` on opting in; `snapshot_subtree` and `get_ui_elements` read an unmarked game.
+  A `null` return reads as `state: null`. The bridge's own nodes are never read. A marked node an earlier node's state method freed is skipped, still counted in `total`. A whole-tree read that finds no marked node returns an empty list and a `hint` on opting in; `snapshot_subtree` and `get_ui_elements` read an unmarked game.
 
   A kept read is held flattened, one value per leaf of each node's state keyed by its dotted path (`seats[1].hp`; list elements `[i]`, a state that is itself a list from `[0]`), with `$` for a whole state that is a scalar, null or empty, an empty nested Dictionary or Array as one leaf `{}` or `[]`, cut marks and a preview's `valuePreview`/`valueLength` as leaves, and an errored node as the one leaf `error`; nodes in `omitted` are not held.
 
@@ -2243,7 +2245,7 @@ A `click` releases one frame after its press; a `drag` or a held `mouse_button` 
 ### `diff_snapshots`
 
 - **Does:** compares two held snapshots of one kind, two `snapshot_subtree` captures or two `get_game_state` reads kept with `keep`: `{added, removed, changed: [{node, property, before, after}], addedCount, removedCount, changedCount}`, each list at most 200 entries with full counts. A subtree's node paths are relative to its root; a state read's are absolute, and its properties are the leaves of each node's state (`seats[1].hp`, `$`, `error`), so one hit point changing is one `changed` entry.
-- **Use:** `beforeId` from `snapshot_subtree`'s `snapshotId` or `get_game_state`'s `stateId`; without `afterId` the live game is taken again now as the before snapshot was: a subtree captured with its root and options, or a state read repeated with its `node`, `keys`, `maxNodes` and `maxDepth`, through the C# helper when the first read was.
+- **Use:** `beforeId` from `snapshot_subtree`'s `snapshotId` or `get_game_state`'s `stateId`; without `afterId` the live game is taken again now as the before snapshot was: a subtree captured with its root and options, or a state read repeated with its `node`, `keys`, `maxNodes`, `maxDepth` and `maxStateLength`, through the C# helper when the first read was.
 
   So `get_game_state {options: {keep: true}}`, act, `diff_snapshots {beforeId}` shows what the action changed in the game's own state. Numbers compare within 1e-6, so a float that only round-trips differently is not a change.
 - **Edges:** annotated destructive, since the live re-read of a state read runs the game's state methods (game code); agents keep it in the `read` class. A subtree snapshot and a state read are refused together: `Snapshot s1 is a subtree snapshot and s2 is a state read (get_game_state); diff two of the same kind.` Elements of a list are keyed by index, so an element inserted at the head diffs as every later element changed; key a list by id in the state method where that matters.

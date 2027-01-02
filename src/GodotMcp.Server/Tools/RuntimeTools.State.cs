@@ -20,6 +20,8 @@ internal sealed partial class RuntimeTools
     internal const int MaxStateNodes = 500;
     internal const int DefaultMaxStateDepth = 4;
     internal const int MaxStateDepth = 8;
+    internal const int DefaultMaxStateLength = 4000;
+    internal const int MaxStateLength = StateMerge.MaxNodesLength;
 
     [McpServerTool(Name = GetGameStateToolName, ReadOnly = false, Destructive = true, OpenWorld = false)]
     [Description(
@@ -29,23 +31,24 @@ internal sealed partial class RuntimeTools
             + "Dictionary), read by the C# helper, or a Godot-visible _mcp_state() when it has no _McpState. Returns {frame, "
             + "nodes: [{path, class, state, warning?} | {path, class, error}], total, omitted?: {count, paths}, hint?}: frame "
             + "is the engine's process frame count at the read; total counts every marked node; omitted counts the marked "
-            + "nodes past maxNodes or past the 40000-character budget of the nodes list and names the first 20. A state "
-            + "longer than 4000 characters of JSON comes back as {valuePreview, valueLength}. A node's error says why it has "
-            + "no state: no state method, the method raised or threw (the error's text), or it returned a coroutine or a "
-            + "Task, which is never awaited. warning says a C# node's _mcp_state was not read beside its _McpState. With no "
-            + "marked node, hint says how a game opts in. The state methods are game code and run at every read. With keep, "
-            + "the read is also held in the session beside snapshot_subtree's snapshots and the result gains stateId, which "
-            + "diff_snapshots compares with a later kept read or with the live game read again, one value per leaf of each "
-            + "state (seats[1].hp)."
+            + "nodes past maxNodes or past the 40000-character budget of the nodes list (the node that crosses it is kept) "
+            + "and names the first 20. A state longer than maxStateLength characters of JSON (4000 by default, up to 40000) "
+            + "comes back as {valuePreview, valueLength}. A node's error says why it has no state: no state method, the method raised or threw (the "
+            + "error's text), or it returned a coroutine or a Task, which is never awaited. warning says a C# node's _mcp_state "
+            + "was not read beside its _McpState. With no marked node, hint says how a game opts in. The state methods are game "
+            + "code and run at every read. With keep, the read is also held in the session beside snapshot_subtree's snapshots "
+            + "and the result gains stateId, which diff_snapshots compares with a later kept read or with the live game read "
+            + "again, one value per leaf of each state (seats[1].hp)."
             + ValueNote
             + BridgeNote
     )]
     public async Task<string> GetGameStateAsync(
         [Description(NodeDescription + " Only the marked nodes at or under it are read; every marked node when left out.")] string? node = null,
         [Description(
-            "{keys, maxNodes, maxDepth, keep}: only these keys or dotted paths of each state, the most nodes to read (50 by "
-                + "default, up to 500), the levels of nested values to write (4 by default, up to 8), and whether to hold the "
-                + "read for diff_snapshots (false by default)."
+            "{keys, maxNodes, maxDepth, maxStateLength, keep}: only these keys or dotted paths of each state, the most nodes to "
+                + "read (50 by default, up to 500), the levels of nested values to write (4 by default, up to 8), the most "
+                + "characters of one node's state (4000 by default, up to 40000), and whether to hold the read for diff_snapshots "
+                + "(false by default)."
         )]
             StateOptions? options = null,
         [Description(ProjectTools.SessionDescription)] string? session = null,
@@ -76,12 +79,18 @@ internal sealed partial class RuntimeTools
         JsonObject parameters = StateParameters(request, csharp.PrepareForState(game.ProjectDir));
         BridgeCall call = new(GetGameStateToolName, "state", parameters, InspectTimeout);
         BridgeResult result = await CallWithErrorsAsync(game, call, cancellationToken);
-        return (StateMerge.Shape(result.Reply, request.Keys, hintWhenEmpty: request.Node is null), result.Errors);
+        JsonObject shaped = StateMerge.Shape(result.Reply, request.Keys, hintWhenEmpty: request.Node is null, request.MaxStateLength);
+        return (shaped, result.Errors);
     }
 
     /// <summary>The read as the snapshot store holds it: flattened, with the options that read it again.</summary>
     internal static Snapshot KeptState(StateRequest request, JsonObject shaped) =>
-        new(SnapshotKind.State, request.Node, request.MaxNodes, StateFlatten.Nodes(shaped)) { Keys = request.Keys, MaxDepth = request.MaxDepth };
+        new(SnapshotKind.State, request.Node, request.MaxNodes, StateFlatten.Nodes(shaped))
+        {
+            Keys = request.Keys,
+            MaxDepth = request.MaxDepth,
+            MaxStateLength = request.MaxStateLength,
+        };
 
     /// <summary>
     /// The bridge's state params: node, maxNodes and maxDepth, with extension when the C# helper reads the C# nodes, or
@@ -113,7 +122,7 @@ internal sealed partial class RuntimeTools
         }
     }
 
-    /// <exception cref="McpException">node or a key is empty, or maxNodes or maxDepth is out of its range.</exception>
+    /// <exception cref="McpException">node or a key is empty, or maxNodes, maxDepth or maxStateLength is out of its range.</exception>
     internal static StateRequest CheckStateRequest(string? node, StateOptions? options)
     {
         if (node is not null)
@@ -121,9 +130,11 @@ internal sealed partial class RuntimeTools
             CheckNode(node);
         }
 
-        int maxNodes = CheckStateRange(options?.MaxNodes ?? DefaultMaxStateNodes, MaxStateNodes, "maxNodes");
-        int maxDepth = CheckStateRange(options?.MaxDepth ?? DefaultMaxStateDepth, MaxStateDepth, "maxDepth");
-        return new StateRequest(node, CheckStateKeys(options?.Keys), maxNodes, maxDepth);
+        options ??= new StateOptions();
+        int maxNodes = CheckStateRange(options.MaxNodes ?? DefaultMaxStateNodes, MaxStateNodes, "maxNodes");
+        int maxDepth = CheckStateRange(options.MaxDepth ?? DefaultMaxStateDepth, MaxStateDepth, "maxDepth");
+        int maxStateLength = CheckStateRange(options.MaxStateLength ?? DefaultMaxStateLength, MaxStateLength, "maxStateLength");
+        return new StateRequest(node, CheckStateKeys(options.Keys), maxNodes, maxDepth, maxStateLength);
     }
 
     /// <exception cref="McpException">value is outside 1 to max.</exception>
@@ -145,5 +156,5 @@ internal sealed partial class RuntimeTools
     }
 
     /// <summary>What a state read takes: the node to read under (null: the whole tree), the keys (null: every key) and the caps.</summary>
-    internal sealed record StateRequest(string? Node, IReadOnlyList<string>? Keys, int MaxNodes, int MaxDepth);
+    internal sealed record StateRequest(string? Node, IReadOnlyList<string>? Keys, int MaxNodes, int MaxDepth, int MaxStateLength);
 }

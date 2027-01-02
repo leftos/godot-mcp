@@ -51,6 +51,18 @@ public sealed class StateTests : IAsyncLifetime, IClassFixture<SharedProbeSessio
 
         """;
 
+    // A state whose long text sorts before its number, so the number sits past the default cut.
+    private const string LongSource = """
+        extends Node
+
+        var hp: int = 3
+
+
+        func _mcp_state() -> Dictionary:
+        	return {"log": "a".repeat(6000), "zhp": hp}
+
+        """;
+
     private const string PlainSource = "extends Node\n";
     private const string DepthLimit = "<depth limit: Dictionary>";
 
@@ -333,7 +345,37 @@ public sealed class StateTests : IAsyncLifetime, IClassFixture<SharedProbeSessio
         Assert.Contains("\"last\":3", reason, StringComparison.Ordinal);
     }
 
-    /// <summary>Sets the Hud node's hp, which SeatSource's state reports as seat.hp.</summary>
+    [Fact(Timeout = TestTimeoutMs)]
+    public async Task ALongerStateIsReadWholeWithALargerMaxStateLength()
+    {
+        CancellationToken cancellation = TestContext.Current.CancellationToken;
+        await MarkAsync(cancellation, ("Main", "Hud", LongSource));
+
+        JsonObject whole = await ReadAsync(cancellation, options: new StateOptions(MaxStateLength: 40_000));
+        JsonObject cut = await ReadAsync(cancellation);
+
+        JsonObject state = whole["nodes"]![0]!["state"]!.AsObject();
+        Assert.Equal(3, state["zhp"]!.GetValue<int>());
+        Assert.False(state.ContainsKey("valuePreview"), state.ToJsonString());
+        JsonObject preview = cut["nodes"]![0]!["state"]!.AsObject();
+        Assert.True(preview.ContainsKey("valuePreview") && preview.ContainsKey("valueLength"), preview.ToJsonString());
+    }
+
+    [Fact(Timeout = TestTimeoutMs)]
+    public async Task AKeptReadDiffsWithTheLiveGameAtItsMaxStateLength()
+    {
+        CancellationToken cancellation = TestContext.Current.CancellationToken;
+        await MarkAsync(cancellation, ("Main", "Hud", LongSource));
+        StateOptions keep = new(MaxStateLength: 40_000, Keep: true);
+        string stateId = (await ReadAsync(cancellation, options: keep))["stateId"]!.GetValue<string>();
+
+        await SetHpAsync(1, cancellation);
+        JsonObject diff = JsonNode.Parse(await _tools.DiffSnapshotsAsync(stateId, cancellationToken: cancellation))!.AsObject();
+
+        Assert.Equal(("/root/Main/Hud", "zhp", 3, 1), OnlyChange(diff));
+    }
+
+    /// <summary>Sets the Hud node's hp, which SeatSource's state reports as seat.hp and LongSource's as zhp.</summary>
     private async Task SetHpAsync(int hp, CancellationToken cancellation)
     {
         JsonElement value = JsonSerializer.SerializeToElement(hp);
