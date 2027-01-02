@@ -947,7 +947,7 @@ public sealed class OutputDestinationTests : IDisposable
     private static string Resolve(string project, string path) => Destination(project, path, overwrite: false).FullPath;
 
     private static OutputTarget Destination(string project, string path, bool overwrite) =>
-        ScreenshotTarget.Resolve(project, path, overwrite, NullLogger.Instance);
+        ScreenshotTarget.Resolve(project, path, ScreenshotTarget.Extension, overwrite, NullLogger.Instance);
 
     private static McpException Refused(string project, string path) =>
         Assert.Throws<McpException>(() => Destination(project, path, overwrite: false));

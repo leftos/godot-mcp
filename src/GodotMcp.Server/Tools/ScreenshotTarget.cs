@@ -13,12 +13,14 @@ namespace GodotMcp.Server.Tools;
 internal sealed record SaveScreenshotOptions(
     [property: Description("Replace an existing file at path; without it, saving over an existing file is refused.")] bool Overwrite = false,
     [property: Description(RuntimeTools.ResponseModeDescription)] string ResponseMode = "preview",
-    [property: Description(RuntimeTools.PreviewMaxWidthDescription)] int PreviewMaxWidth = 480
+    [property: Description(RuntimeTools.PreviewMaxWidthDescription)] int PreviewMaxWidth = 480,
+    [property: Description(RuntimeTools.QualityDescription)] int? Quality = null
 );
 
 /// <summary>take_screenshot's options.</summary>
 internal sealed record TakeScreenshotOptions(
-    [property: Description("Replace an existing file at path; without it, saving over an existing file is refused.")] bool Overwrite = false
+    [property: Description("Replace an existing file at path; without it, saving over an existing file is refused.")] bool Overwrite = false,
+    [property: Description(RuntimeTools.QualityDescription)] int? Quality = null
 );
 
 /// <summary>crop_screenshot's options: the file it writes the crop to instead of beside the source.</summary>
@@ -32,14 +34,22 @@ internal sealed record CropOptions(
 );
 
 /// <summary>
-/// The file save_screenshot writes a capture to: a .png in one of the <see cref="OutputPlaces"/>, held to the rule of
+/// The file save_screenshot writes a capture to: a .png or a .webp in one of the <see cref="OutputPlaces"/>, held to the rule of
 /// <see cref="OutputDestination"/>; and the file take_screenshot, wait_for, capture_frames and crop_screenshot write one to, held besides to
 /// the checkout's and the main checkout's .tmp folders. The capture itself and its preview stay in
-/// .godot/godot-mcp/screenshots/; only the full-size PNG is copied here.
+/// .godot/godot-mcp/screenshots/; only the full-size still, the PNG or the WebP beside it, is copied here.
 /// </summary>
 internal static class ScreenshotTarget
 {
     internal const string Extension = ".png";
+    internal const string WebpExtension = ".webp";
+
+    /// <summary>The still format <paramref name="path"/>'s ending picks: .png or .webp, in any letter case.</summary>
+    /// <exception cref="McpException">The path ends in neither.</exception>
+    internal static string StillExtension(string path) =>
+        path.EndsWith(Extension, StringComparison.OrdinalIgnoreCase) ? Extension
+        : path.EndsWith(WebpExtension, StringComparison.OrdinalIgnoreCase) ? WebpExtension
+        : throw new McpException($"path must end in {Extension} or {WebpExtension}: {path}");
 
     /// <summary>The folder the bridge saves a session's captures to.</summary>
     internal static string CaptureFolder(string projectDir) => Path.Combine(projectDir, ".godot", "godot-mcp", "screenshots");
@@ -102,35 +112,29 @@ internal static class ScreenshotTarget
     /// Relative, res:// or fully qualified; a relative path whose first folder is .tmp resolves against the project's git
     /// checkout, any other against the project folder.
     /// </param>
+    /// <param name="extension">The extension the path must end in.</param>
     /// <param name="overwrite">Whether an existing file there may be replaced.</param>
     /// <param name="logger">Where a missing or stopped git is reported.</param>
     /// <exception cref="McpException">The path breaks the rule, or names an existing file without <paramref name="overwrite"/>.</exception>
-    internal static OutputTarget Resolve(string projectDir, string path, bool overwrite, ILogger logger) =>
-        Resolve(OutputPlaces.Find(projectDir, logger), path, overwrite);
+    internal static OutputTarget Resolve(string projectDir, string path, string extension, bool overwrite, ILogger logger) =>
+        Resolve(OutputPlaces.Find(projectDir, logger), path, extension, overwrite);
 
     /// <summary>The file <paramref name="path"/> names in <paramref name="places"/>, checked.</summary>
     /// <exception cref="McpException">The path breaks the rule, or names an existing file without <paramref name="overwrite"/>.</exception>
-    internal static OutputTarget Resolve(OutputPlaces places, string path, bool overwrite) =>
-        OutputDestination.Resolve(places, path, Extension, overwrite);
+    internal static OutputTarget Resolve(OutputPlaces places, string path, string extension, bool overwrite) =>
+        OutputDestination.Resolve(places, path, extension, overwrite);
 
     /// <summary>
-    /// The file <paramref name="path"/> names for <paramref name="tool"/>, which writes only into a .tmp place: checked as
-    /// <see cref="Resolve(string, string, bool, ILogger)"/> checks it, then held to the checkout's and the main checkout's
-    /// .tmp folders, then refused when it exists without <paramref name="overwrite"/>.
+    /// The file <paramref name="path"/> names in <paramref name="places"/> for <paramref name="tool"/>, which writes only into
+    /// a .tmp place: checked as <see cref="Resolve(OutputPlaces, string, string, bool)"/> checks it, then held to the
+    /// checkout's and the main checkout's .tmp folders, then refused when it exists without <paramref name="overwrite"/>.
     /// </summary>
     /// <exception cref="McpException">
     /// The path breaks the rule, lies outside both .tmp folders, or names an existing file without <paramref name="overwrite"/>.
     /// </exception>
-    internal static OutputTarget ResolveInTmp(string projectDir, string path, bool overwrite, string tool, ILogger logger) =>
-        ResolveInTmp(OutputPlaces.Find(projectDir, logger), path, overwrite, tool);
-
-    /// <summary>The file <paramref name="path"/> names in <paramref name="places"/> for <paramref name="tool"/>, held to the .tmp folders.</summary>
-    /// <exception cref="McpException">
-    /// The path breaks the rule, lies outside both .tmp folders, or names an existing file without <paramref name="overwrite"/>.
-    /// </exception>
-    internal static OutputTarget ResolveInTmp(OutputPlaces places, string path, bool overwrite, string tool)
+    internal static OutputTarget ResolveInTmp(OutputPlaces places, string path, string extension, bool overwrite, string tool)
     {
-        OutputTarget target = Resolve(places, path, overwrite: true);
+        OutputTarget target = Resolve(places, path, extension, overwrite: true);
         CheckInTmp(target, tool);
         return overwrite || !File.Exists(target.FullPath)
             ? target
@@ -290,7 +294,8 @@ internal static class ScreenshotTarget
     internal static void Save(string capturePath, OutputTarget target, bool overwrite)
     {
         CheckInCaptureFolder(capturePath, target.Places.Project);
-        string destination = OutputDestination.Check(target.Places, target.Requested, Extension).FullPath;
+        // The endings a tool allows were held when the target was resolved, so the recheck holds the target's own.
+        string destination = OutputDestination.Check(target.Places, target.Requested, Path.GetExtension(target.Requested)).FullPath;
         CopyCapture(capturePath, target.Places, destination, overwrite);
     }
 
@@ -413,10 +418,10 @@ internal sealed class FrameTargets
     /// </exception>
     internal static FrameTargets Resolve(OutputPlaces places, string path, int points, bool overwrite)
     {
-        ScreenshotTarget.ResolveInTmp(places, path, overwrite: true, Tool);
+        ScreenshotTarget.ResolveInTmp(places, path, ScreenshotTarget.Extension, overwrite: true, Tool);
         foreach (string name in PossibleNames(path, points))
         {
-            ScreenshotTarget.ResolveInTmp(places, name, overwrite, Tool);
+            ScreenshotTarget.ResolveInTmp(places, name, ScreenshotTarget.Extension, overwrite, Tool);
         }
 
         return new FrameTargets(places, path, overwrite);
@@ -473,7 +478,7 @@ internal sealed class FrameTargets
             string name = Name(_path, index, captures.Length);
             try
             {
-                OutputTarget target = ScreenshotTarget.ResolveInTmp(_places, name, _overwrite, Tool);
+                OutputTarget target = ScreenshotTarget.ResolveInTmp(_places, name, ScreenshotTarget.Extension, _overwrite, Tool);
                 ScreenshotTarget.SaveInTmp(captures[index], target, _overwrite, Tool);
                 written.Add(target.FullPath);
             }

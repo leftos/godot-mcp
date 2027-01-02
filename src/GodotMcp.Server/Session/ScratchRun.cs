@@ -1189,6 +1189,7 @@ internal sealed class ScratchRun
             OutputTarget target = ScreenshotTarget.ResolveInTmp(
                 OutputPlaces.Find(projectDir, logger),
                 Path.Combine(keptFolder, "shot.png"),
+                ScreenshotTarget.Extension,
                 overwrite: true,
                 ScratchTools.ToolName
             );
@@ -2331,7 +2332,7 @@ internal sealed class ScratchRun
     /// <exception cref="McpException">The destination breaks the .tmp rule now, or the copy failed.</exception>
     internal static string SaveKept(string capture, string destination, OutputPlaces places)
     {
-        OutputTarget target = ScreenshotTarget.ResolveInTmp(places, destination, overwrite: true, ScratchTools.ToolName);
+        OutputTarget target = ScreenshotTarget.ResolveInTmp(places, destination, ScreenshotTarget.Extension, overwrite: true, ScratchTools.ToolName);
         ScreenshotTarget.SaveInTmp(capture, target, overwrite: true, ScratchTools.ToolName);
         return target.FullPath;
     }

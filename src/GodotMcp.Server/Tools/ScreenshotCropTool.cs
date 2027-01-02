@@ -118,7 +118,7 @@ internal sealed class ScreenshotCropTool
     /// </summary>
     /// <exception cref="McpException">The path breaks the .tmp rule or names an existing file without options.overwrite.</exception>
     private static OutputTarget? TmpDestination(CropOptions? options, OutputPlaces places) =>
-        options?.Path is { } path ? ScreenshotTarget.ResolveInTmp(places, path, options.Overwrite, ToolName) : null;
+        options?.Path is { } path ? ScreenshotTarget.ResolveInTmp(places, path, ScreenshotTarget.Extension, options.Overwrite, ToolName) : null;
 
     /// <summary>
     /// The project's folder and the places its outputs may lie in; the folder must be on a local drive, checked before git or

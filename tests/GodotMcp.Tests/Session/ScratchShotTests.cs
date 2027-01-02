@@ -154,7 +154,7 @@ public sealed class ScratchShotTests
         string project = CreateCheckout(temp);
         var places = OutputPlaces.Find(project, new RecordingLogger());
         string folder = Path.GetDirectoryName(
-            ScreenshotTarget.ResolveInTmp(places, ".tmp/shots/shot.png", overwrite: true, ScratchTools.ToolName).FullPath
+            ScreenshotTarget.ResolveInTmp(places, ".tmp/shots/shot.png", ScreenshotTarget.Extension, overwrite: true, ScratchTools.ToolName).FullPath
         )!;
         string captureFolder = ScreenshotTarget.CaptureFolder(project);
         Directory.CreateDirectory(captureFolder);

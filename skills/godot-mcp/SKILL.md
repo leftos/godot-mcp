@@ -100,11 +100,13 @@ Pass the `session` `run_project` (or `run_editor`) returned to every call from t
 
 `get_ui_elements` (filter by class, e.g. `BaseButton`) and `preview_scene`, which shows one scene without playing it: it starts the scene quiet, screenshots its first frames and stops, beside any live session.
 
-To keep a still for the user or a later step, `take_screenshot` takes a `path` that copies the PNG into the checkout's or the main checkout's `.tmp` folder only (`options.overwrite` replaces a file there); `wait_for` with `options.screenshot` takes `options.path` the same way, and `capture_frames` an `options.path` `.png` stem its frames are numbered from. A `batch_drive` step with such a path is refused.
+To keep a still for the user or a later step, `take_screenshot` takes a `path` that copies the still into the checkout's or the main checkout's `.tmp` folder only (`options.overwrite` replaces a file there); `wait_for` with `options.screenshot` takes `options.path` the same way, and `capture_frames` an `options.path` `.png` stem its frames are numbered from. A `batch_drive` step with such a path is refused.
 
-To keep a still anywhere else in the project, `save_screenshot` takes `take_screenshot`'s arguments plus a `path` and writes the PNG to that project file, e.g. a tracked picture, into the git checkout holding the project (the whole checkout when it tracks the project's `project.godot`, else its `.tmp` folder only), or, from a linked worktree, into the main checkout's `.tmp` folder (an absolute path such as `<main checkout>/.tmp/shot.png`).
+To keep a still anywhere else in the project, `save_screenshot` takes `take_screenshot`'s arguments plus a `path` and writes the still to that project file, e.g. a tracked picture, into the git checkout holding the project (the whole checkout when it tracks the project's `project.godot`, else its `.tmp` folder only), or, from a linked worktree, into the main checkout's `.tmp` folder (an absolute path such as `<main checkout>/.tmp/shot.png`).
 
-It refuses a `.git` folder and a `.godot` folder outside a `.tmp`, refuses an existing file without `options.overwrite`, and is not batchable.
+On both tools a `path` ending in `.webp` writes WebP in place of PNG, lossless, or lossy with `options.quality` (0 to 100), so a still needs no conversion by hand; the PNG at `capturePath` is the one to crop.
+
+`save_screenshot` refuses a `.git` folder and a `.godot` folder outside a `.tmp`, refuses an existing file without `options.overwrite`, and is not batchable.
 
 To read small print in a capture already taken, `crop_screenshot {projectPath, image, rect, scale}` cuts `rect` out of any PNG on a local drive (a capture, a `run_scratches` step shot, a committed screenshot, a file in your scratchpad; never a network path) and enlarges it by an integer `scale` (1 to 8, nearest-neighbour), with no game running; Windows only. `projectPath` is required even then: it is the folder whose checkout decides where the crop is written, and a relative `image` is read from it. `options.path` (a `.png` in the checkout's `.tmp`, `overwrite` to replace) names the file it writes instead of a `-crop-<n>` file beside the source.
 

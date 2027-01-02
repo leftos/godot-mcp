@@ -369,7 +369,9 @@ public sealed class CropScreenshotTests : IDisposable
         string project = ForgedWorktree(temp, elsewhere);
         string shot = Path.Combine(elsewhere.Path, ".tmp", "x.png");
 
-        McpException refused = Assert.Throws<McpException>(() => ScreenshotTarget.Resolve(project, shot, false, NullLogger.Instance));
+        McpException refused = Assert.Throws<McpException>(() =>
+            ScreenshotTarget.Resolve(project, shot, ScreenshotTarget.Extension, false, NullLogger.Instance)
+        );
 
         Assert.Equal($"path {shot} resolves outside the project {project}; save inside the project", refused.Message);
     }

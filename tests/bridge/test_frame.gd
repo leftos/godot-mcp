@@ -1,6 +1,6 @@
-# gdlint: disable=private-method-call
-# The tests call the clock's private _with_capture and the frame's private _saved and
-# _with_sizes_of directly.
+# gdlint: disable=max-public-methods, private-method-call
+# The tests call the clock's private _with_capture and the frame's private _saved, _with_sizes_of
+# and _write_screenshot directly.
 extends "res://gd_test.gd"
 ## The frame readers on a headless game (bridge/godot_mcp_frame.gd and the clock's captures in
 ## godot_mcp_time.gd): gdtest runs Godot with --headless, so every test here meets the real
@@ -27,6 +27,8 @@ const SCALE_RECORDING_REFUSAL := (
 	"scale is refused while the run records: " + "the resize would be in the clip"
 )
 const SAVE_FAILURE := "saving the screenshot failed: the disk is full"
+
+const RunDir := preload("res://run_dir.gd")
 
 var _frame_script: GDScript = load_bridge_script("godot_mcp_frame.gd")
 var _time_script: GDScript = load_bridge_script("godot_mcp_time.gd")
@@ -87,6 +89,60 @@ func test_a_crop_keeps_the_stamped_sizes() -> void:
 	var meta: StringName = _frame_script.SIZES_META
 	assert_eq(kept.get_meta(meta, {}), image.get_meta(meta), "the crop's stamped sizes")
 	assert_eq(kept.get_size(), Vector2i(4, 4), "the crop's own size")
+
+
+func test_a_save_asked_for_webp_writes_a_lossless_one_beside_the_png() -> void:
+	var saved: Dictionary = _write_8x4("godot_mcp_lossless", {"webp": {}})
+	var bytes: PackedByteArray = FileAccess.get_file_as_bytes(saved.get("webpPath", ""))
+	assert_eq(_tag(bytes, 0), "RIFF", "a RIFF file")
+	assert_eq(_tag(bytes, 8), "WEBP", "a WebP file")
+	assert_eq(_tag(bytes, 12), "VP8L", "lossless")
+
+
+func test_a_save_asked_for_webp_with_a_quality_writes_a_lossy_one() -> void:
+	var saved: Dictionary = _write_8x4("godot_mcp_lossy", {"webp": {"quality": 80}})
+	var bytes: PackedByteArray = FileAccess.get_file_as_bytes(saved.get("webpPath", ""))
+	assert_eq(_tag(bytes, 8), "WEBP", "a WebP file")
+	assert_true(_tag(bytes, 12) != "VP8L", "not lossless: %s" % _tag(bytes, 12))
+
+
+func test_a_save_not_asked_for_webp_writes_none() -> void:
+	var saved: Dictionary = _write_8x4("godot_mcp_no_webp", {})
+	assert_true(not saved.has("webpPath"), "no webpPath: %s" % saved)
+	var webp: String = ProjectSettings.globalize_path(RunDir.path("godot_mcp_no_webp.webp"))
+	assert_true(not FileAccess.file_exists(webp), "no WebP file")
+
+
+func test_a_webp_too_big_to_encode_is_a_failure_and_leaves_no_file() -> void:
+	var frame: Node = _frame_script.new()
+	var path: String = ProjectSettings.globalize_path(RunDir.path("godot_mcp_too_wide.png"))
+	var image := Image.create(16384, 1, false, Image.FORMAT_RGBA8)
+	var saved: Variant = frame._write_screenshot({"image": image, "path": path}, {"webp": {}})
+	frame.free()
+	# The engine logs the failed encode, which would fail the test; it is expected.
+	var raised: PackedStringArray = Engine.get_main_loop().get("_recorder").take()
+	assert_true(not raised.is_empty(), "the engine's encode error")
+	var refusal := (
+		"encoding the WebP failed: the image is 16384x1, and WebP takes at most 16383 pixels "
+		+ "a side"
+	)
+	assert_eq(saved, refusal, "the failure")
+	assert_true(not FileAccess.file_exists(path.get_basename() + ".webp"), "no WebP file")
+
+
+## Writes an 8x4 image as the run folder's <name>.png with params, and gives the save's result.
+func _write_8x4(name: String, params: Dictionary) -> Dictionary:
+	var frame: Node = _frame_script.new()
+	var path: String = ProjectSettings.globalize_path(RunDir.path(name + ".png"))
+	var image := Image.create(8, 4, false, Image.FORMAT_RGBA8)
+	var saved: Dictionary = frame._write_screenshot({"image": image, "path": path}, params)
+	frame.free()
+	return saved
+
+
+## The four ASCII characters of a file's bytes at offset, "" when it is shorter.
+func _tag(bytes: PackedByteArray, offset: int) -> String:
+	return bytes.slice(offset, offset + 4).get_string_from_ascii()
 
 
 func test_capture_frames_refuses_a_headless_game() -> void:

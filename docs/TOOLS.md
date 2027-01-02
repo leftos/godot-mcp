@@ -693,7 +693,7 @@ The launch goes ahead unchecked when the project file is not readable XML or can
 
   `scale` 1 to 4 (1 by default) grows the window for this one capture, so the PNG has that many times the pixels of the same frame and a crop selects the same rectangle at that scale (a `batch_drive` `take_screenshot` step takes it too; `save_screenshot` does not).
 
-  `path` and `options {overwrite}` keep the shot as a file (below).
+  `path` and `options {overwrite, quality}` keep the shot as a file, PNG or WebP (below).
 - **A larger capture (`scale`):** above 1, the bridge sets the root Window's size to that many times its size, waits a drawn frame, grabs, restores, and waits up to 30 process frames for the restore. The window visibly resizes for a moment and the game gets two `size_changed` events.
 
   The result adds `scale` (the scale reached, two decimals; `window` and `viewport` stay the sizes before the window grew) and a `warning` when the window grew less than asked (`the window could only grow to <W>x<H>, not <w>x<h>, so the capture is <s>x, not <scale>x`) or did not return (`the window did not return to <W>x<H>; it is <w>x<h>`).
@@ -701,13 +701,19 @@ The launch goes ahead unchecked when the project file is not readable XML or can
   Refused: `scale must be 1 to 4; got <x>.`; `scale needs the project's stretch mode canvas_items (it is <mode>): any other mode re-lays out the game or adds no detail; relaunch with --resolution instead`; `scale needs a windowed, not maximized or fullscreen, window: Windows does not resize it; relaunch with --resolution instead`; `scale is refused while the run records: the resize would be in the clip`. A headless game gets the headless refusal first. The engine facts are in DECISIONS.md.
 - **Edges:** the crop is in viewport coordinates (see Rules); a letterboxed window crops the same content, and a crop wholly outside the viewport fails as "the crop (x, y, w, h) lies outside the (W, H) viewport". `path_only` saves context when only the file matters. To keep the shot as a project file (a tracked picture), use `save_screenshot`: this tool writes only under the ignored `.godot/` and, with `path`, into a `.tmp` folder.
 
-  `path` (relative, `res://` or absolute, ending in `.png`; a relative path whose first folder is `.tmp` is taken from the project's git checkout, any other from the project folder) also copies the PNG to that file, which only the checkout's `.tmp` folder or the main checkout's `.tmp` folder accepts.
+  `path` (relative, `res://` or absolute, ending in `.png` or `.webp`; a relative path whose first folder is `.tmp` is taken from the project's git checkout, any other from the project folder) also copies the still to that file, which only the checkout's `.tmp` folder or the main checkout's `.tmp` folder accepts.
 
   It is checked as `save_screenshot` checks its path (the places below, links followed, missing folders created), then held to the two `.tmp` folders as written and by the final path of its deepest existing folder, before the shot is taken and again right before the write.
 
   A `.tmp` folder that is itself a junction leading elsewhere is refused, and `res://` stays in the project, so it fits only a project inside a `.tmp` folder.
 
-  A path elsewhere is refused with "path on take_screenshot writes only into the checkout's or the main checkout's .tmp folder; use save_screenshot to write a still elsewhere in the project", and one for a project in no git checkout with "<path> is refused: take_screenshot writes only into a git checkout's .tmp folder, and <project> is in no git checkout". The result's `path` is then that file and `capturePath` the copy under `.godot/godot-mcp/screenshots/`, beside which any preview stays.
+  A path elsewhere is refused with "path on take_screenshot writes only into the checkout's or the main checkout's .tmp folder; use save_screenshot to write a still elsewhere in the project", and one for a project in no git checkout with "<path> is refused: take_screenshot writes only into a git checkout's .tmp folder, and <project> is in no git checkout". The result's `path` is then that file and `capturePath` the PNG under `.godot/godot-mcp/screenshots/`, beside which any preview stays.
+
+  **PNG or WebP:** the path's ending, in any letter case, picks the format, here and on `save_screenshot`. A `.webp` is lossless unless `options.quality` (a whole number 0 to 100, 80 a common choice) makes it lossy. The game's engine encodes it beside the PNG capture, so `capturePath`, the preview and the returned image stay PNG, and `crop_screenshot`, which reads only PNGs, crops `capturePath`.
+
+  Encoding runs on the game's main thread, and such a call waits up to 60 s for it in place of 10 s. An encode that fails fails the call and writes no file: `encoding the WebP failed: the image is <w>x<h>, and WebP takes at most 16383 pixels a side`, else `encoding the WebP failed; see get_errors`.
+
+  Refused before the shot: `path must end in .png or .webp: <path>`, `options.quality must be 0 to 100; got <n>.` and `options.quality applies to a path ending in .webp only` (a `.png` path, or none). `wait_for`, `capture_frames`, `crop_screenshot`, scratch shots and baselines write PNG only.
 
   An existing file is refused ("<path> exists; pass options.overwrite true to replace it") unless `options.overwrite` is true. `scale` works beside `path`: the result then carries `scale` and any `warning` with `path` and `capturePath`. A `batch_drive` `take_screenshot` step with `path` is refused.
 
@@ -720,8 +726,8 @@ The launch goes ahead unchecked when the project file is not readable XML or can
 ### `save_screenshot`
 
 - **Does:** `take_screenshot`'s capture, written to `path`, a file in the project (such as a tracked picture), in the git checkout holding it or in the main checkout's `.tmp` folder (the places below), in one call. Returns `take_screenshot`'s result (`window`, `viewport` and `warning` included) with `path` the named file and `capturePath` the copy under `.godot/godot-mcp/screenshots/`, beside which any preview stays, plus the image unless `responseMode` is `path_only`.
-- **Use:** `path` (relative, `res://` or absolute; a relative path starting `.tmp/` is taken from the checkout, any other from the project folder); `crop` as `take_screenshot`'s; `options {overwrite, responseMode, previewMaxWidth}`, the last two as `take_screenshot`'s `responseMode` and `previewMaxWidth`. Missing folders are created; a save that fails removes the ones it made, and names one it could not remove.
-- **Edges:** `path` must end in `.png` and lie in one of the places below, after every link on the way is followed; it is checked before the shot is taken and again right before the write.
+- **Use:** `path` (relative, `res://` or absolute; a relative path starting `.tmp/` is taken from the checkout, any other from the project folder); `crop` as `take_screenshot`'s; `options {overwrite, quality, responseMode, previewMaxWidth}`, the last two as `take_screenshot`'s `responseMode` and `previewMaxWidth`, and `quality` as its `options.quality`, for a `.webp` path. Missing folders are created; a save that fails removes the ones it made, and names one it could not remove.
+- **Edges:** `path` must end in `.png` or `.webp`, which picks the format, and lie in one of the places below, after every link on the way is followed; it is checked before the shot is taken and again right before the write.
 
   The places: the project; the project's git checkout, as a whole tree when it tracks `<project>/project.godot` and otherwise only its `.tmp` folder; and, when the project is in a linked worktree that the main checkout lists, the main checkout's `.tmp` folder only. `res://` stays project-only. The places come from git (`rev-parse --show-toplevel`, `ls-files`, `worktree list`), so a folder that merely holds a `.git` entry is not a checkout.
 
@@ -729,7 +735,7 @@ The launch goes ahead unchecked when the project file is not readable XML or can
 
   An existing file is refused unless `options.overwrite` is true. The write goes to a temporary `.godot-mcp-<random>.tmp` beside the destination, which is then moved over the destination's folder entry: a symlink or hard link there is replaced, never written through, and a temporary left by a failure is deleted.
 
-  The refusals read "path must end in .png: <path>" and "path <path> resolves outside the project <project root>, its checkout <checkout> and the main checkout's .tmp folder <main>\.tmp; save inside one of them".
+  The refusals read "path must end in .png or .webp: <path>" and "path <path> resolves outside the project <project root>, its checkout <checkout> and the main checkout's .tmp folder <main>\.tmp; save inside one of them".
 
   In the second, clauses that do not apply are dropped: two places read "…; save inside either", and no checkout above the project, or a `res://` path, reads "path <path> resolves outside the project <project root>; save inside the project"; a checkout that does not track the project reads "the checkout's .tmp folder <checkout>\.tmp (the checkout <checkout> does not track <project root>\project.godot, so only its .tmp folder is open)" in its place.
 

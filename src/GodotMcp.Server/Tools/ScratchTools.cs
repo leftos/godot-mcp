@@ -612,7 +612,13 @@ internal sealed class ScratchTools(SessionRegistry sessions, CSharpBridge csharp
         string resolved;
         try
         {
-            OutputTarget probe = ScreenshotTarget.ResolveInTmp(projectDir, Path.Combine(folder, "shot.png"), overwrite: true, ToolName, Log.Ambient);
+            OutputTarget probe = ScreenshotTarget.ResolveInTmp(
+                OutputPlaces.Find(projectDir, Log.Ambient),
+                Path.Combine(folder, "shot.png"),
+                ScreenshotTarget.Extension,
+                overwrite: true,
+                ToolName
+            );
             resolved = Path.GetDirectoryName(probe.FullPath)!;
         }
         catch (McpException e)

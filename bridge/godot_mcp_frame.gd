@@ -62,6 +62,8 @@ const RESTORE_FRAMES := 30
 ## The server's MaxCaptureSavesInFlight (RuntimeTools.Frames.cs) holds the same value and sizes
 ## the reply's allowance by it.
 const MAX_SAVES_IN_FLIGHT := 8
+## The most pixels a WebP's side can have, libwebp's WEBP_MAX_DIMENSION.
+const WEBP_MAX_SIDE := 16383
 
 ## The saves handed to the WorkerThreadPool and not yet waited, in the order they started, each
 ## {task, path, outcome: [Error]}. A finished task keeps its Callable, and so its image, until it
@@ -175,6 +177,8 @@ static func _rect_through(transform: Transform2D, rect: Rect2) -> Rect2i:
 ## params.previewMaxWidth. Returns {path, width, height, window, viewport[, previewPath,
 ## previewWidth, previewHeight]}, window and viewport the sizes of the frame the image was grabbed
 ## in, or a String saying why it could not: on a headless game, with no image, HEADLESS_REFUSAL.
+## With params.webp a Dictionary, a WebP is written beside the PNG too and the result adds
+## webpPath (_write_screenshot).
 func save_screenshot(image: Image, params: Dictionary) -> Variant:
 	var prepared: Variant = _prepare_screenshot(image, params, "")
 	if prepared is String:
@@ -275,8 +279,8 @@ func _prepare_screenshot(image: Image, params: Dictionary, tag: String) -> Varia
 	return {"image": image, "path": directory.path_join(file_name)}
 
 
-## Encodes and writes prepared's image as a PNG at its path, and its preview when params asks one,
-## as save_screenshot does.
+## Encodes and writes prepared's image as a PNG at its path, a WebP beside it when params.webp is a
+## Dictionary (_save_webp), and its preview when params asks one, as save_screenshot does.
 func _write_screenshot(prepared: Dictionary, params: Dictionary) -> Variant:
 	var image: Image = prepared["image"]
 	var path: String = prepared["path"]
@@ -284,11 +288,46 @@ func _write_screenshot(prepared: Dictionary, params: Dictionary) -> Variant:
 	if error != OK:
 		return save_failure(path, error)
 	var result: Dictionary = _saved(prepared)
+	if params.get("webp") is Dictionary:
+		var webp_path: String = path.get_basename() + ".webp"
+		var webp_failure: String = _save_webp(image, webp_path, params["webp"])
+		if not webp_failure.is_empty():
+			return webp_failure
+		result["webpPath"] = webp_path
 	var preview_max_width: int = int(params.get("previewMaxWidth", 0))
 	error = save_preview(image, path.get_basename() + "_preview.png", preview_max_width, result)
 	if error != OK:
 		return "saving the preview of %s failed: %s" % [path, error_string(error)]
 	return result
+
+
+## Writes image as a WebP at path: lossy at webp.quality, 0 to 100, when given, else lossless.
+## Returns "" when saved, else why not. The image is encoded to a buffer first: save_webp answers OK
+## when the encoder fails and leaves an empty file (ResourceSaverWebP::save_image,
+## modules/webp/resource_saver_webp.cpp L52-65 in 4.7.2).
+static func _save_webp(image: Image, path: String, webp: Dictionary) -> String:
+	var quality: float = float(webp.get("quality", 100)) / 100.0
+	var buffer: PackedByteArray = image.save_webp_to_buffer(webp.has("quality"), quality)
+	if buffer.is_empty():
+		return _webp_encode_failure(image)
+	var file: FileAccess = FileAccess.open(path, FileAccess.WRITE)
+	if file == null:
+		return save_failure(path, FileAccess.get_open_error())
+	file.store_buffer(buffer)
+	var error: Error = file.get_error()
+	file.close()
+	return "" if error == OK else save_failure(path, error)
+
+
+## What an image the WebP encoder gave nothing for answers, naming the format's size limit when a
+## side is over it.
+static func _webp_encode_failure(image: Image) -> String:
+	if maxi(image.get_width(), image.get_height()) <= WEBP_MAX_SIDE:
+		return "encoding the WebP failed; see get_errors"
+	return (
+		"encoding the WebP failed: the image is %dx%d, and WebP takes at most %d pixels a side"
+		% [image.get_width(), image.get_height(), WEBP_MAX_SIDE]
+	)
 
 
 ## A save's {path, width, height} from _prepare_screenshot's result, with the window's and the

@@ -381,6 +381,120 @@ public sealed class ScreenshotPathValidationTests : IDisposable
     }
 
     [Theory]
+    [InlineData("shot.webp")]
+    [InlineData("shot.WEBP")]
+    [InlineData("shot.png")]
+    public void AStillToolsPathEndingInPngOrWebpResolves(string path)
+    {
+        string project = ProjectUnderACheckout(dotGitIsFile: true);
+        string extension = ScreenshotTarget.StillExtension(path);
+        string tmpPath = "../../.tmp/" + path;
+
+        string saved = ScreenshotTarget.Resolve(project, path, extension, overwrite: false, NullLogger.Instance).FullPath;
+        var places = OutputPlaces.Find(project, NullLogger.Instance);
+        string taken = ScreenshotTarget.ResolveInTmp(places, tmpPath, extension, overwrite: false, "take_screenshot").FullPath;
+
+        Assert.Equal(Path.Combine(project, path), saved);
+        Assert.Equal(Path.Combine(CheckoutTmp, path), taken);
+    }
+
+    [Fact]
+    public void AStillPathEndingInNeitherIsRefused()
+    {
+        McpException refused = Assert.Throws<McpException>(() => ScreenshotTarget.StillExtension("shot.jpg"));
+
+        Assert.Equal("path must end in .png or .webp: shot.jpg", refused.Message);
+    }
+
+    [Theory]
+    [InlineData("wait_for")]
+    [InlineData("capture_frames")]
+    public void APngOnlyToolStillRefusesWebp(string tool)
+    {
+        string project = ProjectUnderACheckout(dotGitIsFile: true);
+
+        McpException refused = Assert.Throws<McpException>(() => InTmp(project, ".tmp/a.webp", overwrite: false, tool));
+
+        Assert.Equal("path must end in .png: .tmp/a.webp", refused.Message);
+    }
+
+    [Theory]
+    [InlineData("shot.webp", -1, "options.quality must be 0 to 100; got -1.")]
+    [InlineData("shot.webp", 101, "options.quality must be 0 to 100; got 101.")]
+    [InlineData("shot.png", 101, "options.quality must be 0 to 100; got 101.")]
+    [InlineData("shot.png", 80, "options.quality applies to a path ending in .webp only")]
+    [InlineData(null, 80, "options.quality applies to a path ending in .webp only")]
+    public void AQualityOutOfRangeOrWithoutAWebpPathIsRefused(string? path, int quality, string message)
+    {
+        McpException refused = Assert.Throws<McpException>(() => RuntimeTools.AddWebp([], path, quality));
+
+        Assert.Equal(message, refused.Message);
+    }
+
+    [Theory]
+    [InlineData("shot.png", null, "{}")]
+    [InlineData(null, null, "{}")]
+    [InlineData("shot.webp", null, """{"webp":{}}""")]
+    [InlineData("shot.WebP", 80, """{"webp":{"quality":80}}""")]
+    [InlineData("shot.webp", 0, """{"webp":{"quality":0}}""")]
+    [InlineData("shot.webp", 100, """{"webp":{"quality":100}}""")]
+    public void AWebpPathAsksTheBridgeForAWebp(string? path, int? quality, string parameters) =>
+        Assert.Equal(parameters, RuntimeTools.AddWebp([], path, quality).ToJsonString());
+
+    [Theory]
+    [InlineData("{}", 10)]
+    [InlineData("""{"previewMaxWidth":480}""", 10)]
+    [InlineData("""{"webp":{}}""", 60)]
+    [InlineData("""{"webp":{"quality":80}}""", 60)]
+    public void AScreenshotAskedForAWebpWaitsLonger(string parameters, int seconds) =>
+        Assert.Equal(TimeSpan.FromSeconds(seconds), RuntimeTools.ScreenshotTimeoutFor(JsonNode.Parse(parameters)!.AsObject()));
+
+    [Fact]
+    public void CopyingAWebpLeavesCapturePathOnThePng()
+    {
+        JsonObject files = new() { ["path"] = "capture.png" };
+        JsonNode reply = new JsonObject { ["webpPath"] = Path.Combine(Project, "capture.webp") };
+        string source = RuntimeTools.StillSource(files, reply, "docs/shot.webp");
+        List<string> copied = [];
+
+        RuntimeTools.CopyCapture(files, "shot.webp", source, copied.Add);
+
+        Assert.Equal([Path.Combine(Project, "capture.webp")], copied);
+        Assert.Equal("shot.webp", files["path"]!.GetValue<string>());
+        Assert.Equal("capture.png", files["capturePath"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public void APngDestinationCopiesTheCaptureItself() =>
+        Assert.Equal("capture.png", RuntimeTools.StillSource(new JsonObject { ["path"] = "capture.png" }, null, "shot.png"));
+
+    [Fact]
+    public void AReplyWithoutAWebpForAWebpDestinationIsRefused()
+    {
+        JsonObject files = new() { ["path"] = "capture.png" };
+        JsonNode reply = JsonNode.Parse("""{"path":"capture.png"}""")!;
+
+        McpException refused = Assert.Throws<McpException>(() => RuntimeTools.StillSource(files, reply, "shot.webp"));
+
+        Assert.Equal(
+            """The bridge's screenshot reply names no WebP file: {"path":"capture.png"}. Restart the game so it loads this server's bridge.""",
+            refused.Message
+        );
+    }
+
+    [Fact]
+    public void SavingCopiesAWebpFromTheScreenshotsFolder()
+    {
+        string capture = Path.ChangeExtension(WriteCapture(), ".webp");
+        File.WriteAllBytes(capture, [5, 6, 7]);
+        OutputTarget target = ScreenshotTarget.Resolve(Project, "docs/shot.webp", ".webp", overwrite: false, NullLogger.Instance);
+
+        ScreenshotTarget.Save(capture, target, overwrite: false);
+
+        Assert.Equal([5, 6, 7], File.ReadAllBytes(Path.Combine(Project, "docs", "shot.webp")));
+    }
+
+    [Theory]
     [InlineData("shot.jpg")]
     [InlineData("shot")]
     [InlineData("shot.png.txt")]
@@ -538,7 +652,7 @@ public sealed class ScreenshotPathValidationTests : IDisposable
     {
         string project = ProjectUnderACheckout(dotGitIsFile: true);
         string capture = WriteCaptureIn(project);
-        OutputTarget target = ScreenshotTarget.ResolveInTmp(project, "../../.tmp/shots/a.png", false, "take_screenshot", NullLogger.Instance);
+        OutputTarget target = TmpTarget(project, "../../.tmp/shots/a.png", overwrite: false, "take_screenshot");
 
         ScreenshotTarget.SaveInTmp(capture, target, overwrite: false, "take_screenshot");
 
@@ -581,7 +695,7 @@ public sealed class ScreenshotPathValidationTests : IDisposable
         string project = ProjectUnderACheckout(dotGitIsFile: true);
         string capture = WriteCaptureIn(project);
         string shots = Directory.CreateDirectory(Path.Combine(CheckoutTmp, "shots")).FullName;
-        OutputTarget target = ScreenshotTarget.ResolveInTmp(project, "../../.tmp/shots/a.png", false, "take_screenshot", NullLogger.Instance);
+        OutputTarget target = TmpTarget(project, "../../.tmp/shots/a.png", overwrite: false, "take_screenshot");
         Directory.Delete(shots);
         Links.MakeJunction(shots, project);
 
@@ -608,7 +722,7 @@ public sealed class ScreenshotPathValidationTests : IDisposable
         JsonObject text = new() { ["path"] = "capture.png" };
         JsonNode reply = JsonNode.Parse("""{"scale": 2, "warning": "the screen let the window grow to 1.5"}""")!;
 
-        RuntimeTools.TakeScreenshotFields(2, files => files["path"] = "copy.png")!(text, reply);
+        RuntimeTools.TakeScreenshotFields(2, (files, _) => files["path"] = "copy.png")!(text, reply);
 
         Assert.Equal("""{"path":"copy.png","scale":2,"warning":"the screen let the window grow to 1.5"}""", text.ToJsonString());
     }
@@ -618,7 +732,7 @@ public sealed class ScreenshotPathValidationTests : IDisposable
     {
         string project = ProjectUnderACheckout(dotGitIsFile: true);
         string capture = WriteCaptureIn(project);
-        OutputTarget target = ScreenshotTarget.ResolveInTmp(project, "../../.tmp/met.png", false, "wait_for", NullLogger.Instance);
+        OutputTarget target = TmpTarget(project, "../../.tmp/met.png", overwrite: false, "wait_for");
         Directory.CreateDirectory(CheckoutTmp);
         File.WriteAllBytes(target.FullPath, [1, 2]);
         JsonObject files = new() { ["path"] = capture };
@@ -639,8 +753,10 @@ public sealed class ScreenshotPathValidationTests : IDisposable
                 + "use save_screenshot to write a still elsewhere in the project"
             : $"options.path on {tool} writes only into the checkout's or the main checkout's .tmp folder";
 
-    private static string InTmp(string project, string path, bool overwrite, string tool) =>
-        ScreenshotTarget.ResolveInTmp(project, path, overwrite, tool, NullLogger.Instance).FullPath;
+    private static string InTmp(string project, string path, bool overwrite, string tool) => TmpTarget(project, path, overwrite, tool).FullPath;
+
+    private static OutputTarget TmpTarget(string project, string path, bool overwrite, string tool) =>
+        ScreenshotTarget.ResolveInTmp(OutputPlaces.Find(project, NullLogger.Instance), path, ScreenshotTarget.Extension, overwrite, tool);
 
     private static string WriteCaptureIn(string project)
     {
@@ -693,7 +809,7 @@ public sealed class ScreenshotPathValidationTests : IDisposable
     private static string Resolve(string project, string path, bool overwrite) => Destination(project, path, overwrite).FullPath;
 
     private static OutputTarget Destination(string project, string path, bool overwrite) =>
-        ScreenshotTarget.Resolve(project, path, overwrite, NullLogger.Instance);
+        ScreenshotTarget.Resolve(project, path, ScreenshotTarget.Extension, overwrite, NullLogger.Instance);
 
     private string WriteCapture()
     {

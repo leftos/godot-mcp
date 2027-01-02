@@ -32,6 +32,15 @@ internal sealed partial class RuntimeTools(SessionRegistry sessions, CSharpBridg
         + "the main checkout's .tmp folder only, checked as save_screenshot checks its path (a res:// path stays in the project, "
         + "so it fits only a project inside a .tmp folder; missing folders are created; never through a link that leads out of "
         + "a .tmp folder).";
+    private const string StillTmpPathDescription =
+        "A file to copy the still to, ending in .png or .webp (the ending picks the format): relative (a path whose first folder "
+        + "is .tmp resolves against the project's git checkout, any other against the project folder), res:// or absolute, in the "
+        + "checkout's .tmp folder or the main checkout's .tmp folder only, checked as save_screenshot checks its path (a res:// "
+        + "path stays in the project, so it fits only a project inside a .tmp folder; missing folders are created; never through "
+        + "a link that leads out of a .tmp folder).";
+    internal const string QualityDescription =
+        "For a path ending in .webp: the quality of a lossy WebP, 0 to 100 (80 is a common choice); left out, the WebP is "
+        + "lossless. Refused with any other path.";
     internal const string ResponseModeDescription =
         "path_only: the path and size only; preview: also the image, scaled down to previewMaxWidth when wider "
         + "(the scaled copy is saved beside the full one); full: also the full-resolution image.";
@@ -45,6 +54,9 @@ internal sealed partial class RuntimeTools(SessionRegistry sessions, CSharpBridg
     private const double MaxScreenshotScale = 4;
     private const string RecordingScaleRefusal = "scale is refused while the run records: the resize would be in the clip";
     private static readonly TimeSpan ScreenshotTimeout = TimeSpan.FromSeconds(10);
+
+    // The game encodes the PNG, the WebP and the preview one after another on its main thread: seconds each for a large capture.
+    private static readonly TimeSpan WebpScreenshotTimeout = TimeSpan.FromSeconds(60);
     private static readonly TimeSpan UiElementsTimeout = TimeSpan.FromSeconds(10);
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
     {
@@ -60,9 +72,10 @@ internal sealed partial class RuntimeTools(SessionRegistry sessions, CSharpBridg
             + "the capture is not the window's size (letterbox bars under stretch aspect keep; never for a crop or a scale above "
             + "1), since coordinates read off the capture are then the capture's. A game "
             + "that animates draws a different frame each time, so for a before/after pair pause it with frame_control first, "
-            + "take both shots, then resume it. path also copies the PNG to a file in the checkout's or the main checkout's .tmp "
-            + "folder, checked as save_screenshot checks its path; the result's path is then that file and capturePath the "
-            + "copy under .godot/godot-mcp/screenshots/, beside which any preview stays."
+            + "take both shots, then resume it. path also copies the still to a file in the checkout's or the main checkout's .tmp "
+            + "folder, a PNG or a WebP as its ending, .png or .webp, says (options.quality makes the WebP lossy), checked as "
+            + "save_screenshot checks its path; the result's path is then that file and capturePath the PNG under "
+            + ".godot/godot-mcp/screenshots/, beside which any preview stays. The preview and images are PNG."
     )]
     public async Task<IEnumerable<ContentBlock>> TakeScreenshotAsync(
         [Description(ResponseModeDescription)] string responseMode = "preview",
@@ -82,8 +95,11 @@ internal sealed partial class RuntimeTools(SessionRegistry sessions, CSharpBridg
                 + "warning when the screen let the window grow less than asked."
         )]
             double scale = 1,
-        [Description(TmpPathDescription)] string? path = null,
-        [Description("{overwrite}: replace an existing file at path; without it, saving over an existing file is refused.")]
+        [Description(StillTmpPathDescription)] string? path = null,
+        [Description(
+            "{overwrite, quality}: overwrite replaces an existing file at path (without it, saving over an existing file is "
+                + "refused); quality, 0 to 100, writes a .webp path's WebP lossy."
+        )]
             TakeScreenshotOptions? options = null,
         [Description(ProjectTools.SessionDescription)] string? session = null,
         CancellationToken cancellationToken = default
@@ -97,31 +113,86 @@ internal sealed partial class RuntimeTools(SessionRegistry sessions, CSharpBridg
             throw new McpException(RecordingScaleRefusal);
         }
 
+        AddWebp(parameters, path, options?.Quality);
         bool overwrite = options?.Overwrite is true;
-        Action<JsonObject>? copy = TmpCopy(TmpDestination(path, overwrite, TakeScreenshotToolName, session), overwrite, TakeScreenshotToolName);
+        string extension = path is null ? ScreenshotTarget.Extension : ScreenshotTarget.StillExtension(path);
+        OutputTarget? destination = TmpDestination(path, extension, overwrite, TakeScreenshotToolName, session);
         return await ScreenshotAsync(
             target,
             TakeScreenshotToolName,
             new ScreenshotRequest(mode, parameters),
-            TakeScreenshotFields(scale, copy),
+            TakeScreenshotFields(scale, StillCopy(destination, overwrite)),
             cancellationToken
         );
     }
 
     /// <summary>
+    /// take_screenshot's copy of the still to <paramref name="destination"/>, the PNG capture or the WebP the bridge's reply
+    /// names; null without a destination.
+    /// </summary>
+    private static Action<JsonObject, JsonNode?>? StillCopy(OutputTarget? destination, bool overwrite) =>
+        TmpCopy(destination, overwrite, TakeScreenshotToolName) is { } copy
+            ? (files, reply) => copy(files, StillSource(files, reply, destination!.Requested))
+            : null;
+
+    /// <summary>
+    /// The file to copy to <paramref name="requested"/>: for a .webp ending the WebP the bridge's reply names, else the
+    /// capture <paramref name="files"/>' path names.
+    /// </summary>
+    /// <exception cref="McpException">A .webp is asked for and the reply names none.</exception>
+    internal static string StillSource(JsonObject files, JsonNode? reply, string requested)
+    {
+        if (ScreenshotTarget.StillExtension(requested) != ScreenshotTarget.WebpExtension)
+        {
+            return files["path"]!.GetValue<string>();
+        }
+
+        string webp =
+            (reply is JsonObject result ? HandshakeExpectation.ReadString(result, "webpPath") : null)
+            ?? throw new McpException(
+                $"The bridge's screenshot reply names no WebP file: {reply?.ToJsonString() ?? "null"}. "
+                    + "Restart the game so it loads this server's bridge."
+            );
+        return Path.GetFullPath(webp);
+    }
+
+    /// <summary>
+    /// parameters with the bridge's webp request added for a path ending in .webp, lossy at <paramref name="quality"/> when
+    /// given; checked before anything is captured.
+    /// </summary>
+    /// <exception cref="McpException">
+    /// The quality is not 0 to 100, or is given without a .webp path, or the path ends in neither .png nor .webp.
+    /// </exception>
+    internal static JsonObject AddWebp(JsonObject parameters, string? path, int? quality)
+    {
+        if (quality is < 0 or > 100)
+        {
+            throw new McpException($"options.quality must be 0 to 100; got {quality}.");
+        }
+
+        if (path is not null && ScreenshotTarget.StillExtension(path) == ScreenshotTarget.WebpExtension)
+        {
+            parameters["webp"] = quality is { } value ? new JsonObject { ["quality"] = value } : [];
+            return parameters;
+        }
+
+        return quality is null ? parameters : throw new McpException("options.quality applies to a path ending in .webp only");
+    }
+
+    /// <summary>
     /// take_screenshot's additions to its result: a scaled capture's scale fields, then the copy to path; null for neither.
     /// </summary>
-    internal static Action<JsonObject, JsonNode?>? TakeScreenshotFields(double scale, Action<JsonObject>? copy)
+    internal static Action<JsonObject, JsonNode?>? TakeScreenshotFields(double scale, Action<JsonObject, JsonNode?>? copy)
     {
         if (scale <= 1)
         {
-            return copy is null ? null : (text, _) => copy(text);
+            return copy;
         }
 
         return (text, reply) =>
         {
             CopyScaleFields(text, reply);
-            copy?.Invoke(text);
+            copy?.Invoke(text, reply);
         };
     }
 
@@ -160,29 +231,33 @@ internal sealed partial class RuntimeTools(SessionRegistry sessions, CSharpBridg
 
     [McpServerTool(Name = SaveScreenshotToolName, ReadOnly = false, Destructive = false, OpenWorld = false)]
     [Description(
-        "Captures the running game's next drawn frame as take_screenshot does and writes the PNG straight to path in one call; "
+        "Captures the running game's next drawn frame as take_screenshot does and writes it straight to path in one call, a PNG "
+            + "or a WebP as the path's ending, .png or .webp, says (options.quality makes the WebP lossy); "
             + "take_screenshot writes only under .godot/ and, given a path, into a .tmp folder. path is relative (a path whose first folder "
             + "is .tmp resolves against the project's git checkout, any other against the project folder), res:// or absolute and "
-            + "must end in .png. It may lie in the project; in the git checkout holding it, as a whole tree when the checkout "
+            + "must end in .png or .webp. It may lie in the project; in the git checkout holding it, as a whole tree when the checkout "
             + "tracks the project's project.godot, else only in its .tmp folder; or in the main checkout's .tmp folder when that "
             + "checkout is a git worktree. Never inside a .git folder or under a .godot folder outside a .tmp; a res:// path stays "
             + "in the project; links on the way are followed and their targets held to the same places. Missing folders are "
             + "created, and an existing file is refused unless options.overwrite is true; the path is checked before the shot is "
             + "taken and again before the write. Returns take_screenshot's result (window, viewport and any letterbox warning "
             + "included) with path the named file and capturePath the "
-            + "copy under .godot/godot-mcp/screenshots/, beside which any preview stays, plus an image unless "
+            + "PNG under .godot/godot-mcp/screenshots/, beside which any preview stays, plus a PNG image unless "
             + "options.responseMode is path_only."
     )]
     public async Task<IEnumerable<ContentBlock>> SaveScreenshotAsync(
         [Description(
-            "The PNG to write: relative (a path whose first folder is .tmp resolves against the project's git checkout, any other "
-                + "against the project folder), res:// or absolute, ending in .png; in the project, its git checkout (the whole "
-                + "tree when the checkout tracks the project, else its .tmp folder) or the main checkout's .tmp folder; never in "
-                + ".git or under a .godot outside a .tmp."
+            "The .png or .webp file to write, the ending picking the format: relative (a path whose first folder is .tmp resolves "
+                + "against the project's git checkout, any other against the project folder), res:// or absolute; in the project, its "
+                + "git checkout (the whole tree when the checkout tracks the project, else its .tmp folder) or the main checkout's "
+                + ".tmp folder; never in .git or under a .godot outside a .tmp."
         )]
             string path,
         [Description("A rectangle to keep, in viewport coordinates, as take_screenshot takes it.")] ScreenshotCrop? crop = null,
-        [Description("{overwrite, responseMode, previewMaxWidth}: responseMode and previewMaxWidth as take_screenshot takes them.")]
+        [Description(
+            "{overwrite, responseMode, previewMaxWidth, quality}: responseMode and previewMaxWidth as take_screenshot takes them; "
+                + "quality, 0 to 100, writes a .webp path's WebP lossy."
+        )]
             SaveScreenshotOptions? options = null,
         [Description(ProjectTools.SessionDescription)] string? session = null,
         CancellationToken cancellationToken = default
@@ -190,17 +265,28 @@ internal sealed partial class RuntimeTools(SessionRegistry sessions, CSharpBridg
     {
         SaveScreenshotOptions settings = options ?? new SaveScreenshotOptions();
         ScreenshotMode mode = ParseMode(settings.ResponseMode);
-        JsonObject parameters = BuildScreenshotParameters(mode, crop, settings.PreviewMaxWidth);
+        JsonObject parameters = AddWebp(BuildScreenshotParameters(mode, crop, settings.PreviewMaxWidth), path, settings.Quality);
         GodotSession target = Find(session);
-        OutputTarget destination = ScreenshotTarget.Resolve(target.ProjectDir, path, settings.Overwrite, target.Logger);
+        string extension = ScreenshotTarget.StillExtension(path);
+        OutputTarget destination = ScreenshotTarget.Resolve(target.ProjectDir, path, extension, settings.Overwrite, target.Logger);
         return await ScreenshotAsync(
             target,
             SaveScreenshotToolName,
             new ScreenshotRequest(mode, parameters),
-            (text, _) => CopyCapture(text, destination.FullPath, capture => ScreenshotTarget.Save(capture, destination, settings.Overwrite)),
+            (text, reply) =>
+                CopyCapture(
+                    text,
+                    destination.FullPath,
+                    StillSource(text, reply, destination.Requested),
+                    still => ScreenshotTarget.Save(still, destination, settings.Overwrite)
+                ),
             cancellationToken
         );
     }
+
+    /// <summary>How long a screenshot with <paramref name="parameters"/> waits for the bridge: longer when it asks for a WebP.</summary>
+    internal static TimeSpan ScreenshotTimeoutFor(JsonObject parameters) =>
+        parameters.ContainsKey("webp") ? WebpScreenshotTimeout : ScreenshotTimeout;
 
     /// <summary>take_screenshot's bridge call for <paramref name="tool"/>, shaped by <see cref="CaptureAsync"/>.</summary>
     private static Task<IEnumerable<ContentBlock>> ScreenshotAsync(
@@ -211,18 +297,18 @@ internal sealed partial class RuntimeTools(SessionRegistry sessions, CSharpBridg
         CancellationToken cancellationToken
     )
     {
-        BridgeCall call = new(tool, "screenshot", request.Parameters, ScreenshotTimeout);
+        BridgeCall call = new(tool, "screenshot", request.Parameters, ScreenshotTimeoutFor(request.Parameters));
         return CaptureAsync(target, call, request.Mode, addFields, cancellationToken);
     }
 
     /// <summary>
-    /// Copies the capture named by <paramref name="files"/>' path with <paramref name="save"/>; <paramref name="destination"/>
-    /// becomes the path, and capturePath keeps the capture's.
+    /// Copies <paramref name="source"/> with <paramref name="save"/>; <paramref name="destination"/> becomes the path, and
+    /// capturePath keeps the capture <paramref name="files"/>' path named.
     /// </summary>
-    internal static void CopyCapture(JsonObject files, string destination, Action<string> save)
+    internal static void CopyCapture(JsonObject files, string destination, string source, Action<string> save)
     {
         string capture = files["path"]!.GetValue<string>();
-        save(capture);
+        save(source);
         files["path"] = destination;
         files["capturePath"] = capture;
     }
@@ -233,9 +319,9 @@ internal sealed partial class RuntimeTools(SessionRegistry sessions, CSharpBridg
     /// </summary>
     /// <exception cref="McpException">
     /// No session, or the path is refused as
-    /// <see cref="ScreenshotTarget.ResolveInTmp(string, string, bool, string, Microsoft.Extensions.Logging.ILogger)"/> refuses it.
+    /// <see cref="ScreenshotTarget.ResolveInTmp"/> refuses it.
     /// </exception>
-    private OutputTarget? TmpDestination(string? path, bool overwrite, string tool, string? session)
+    private OutputTarget? TmpDestination(string? path, string extension, bool overwrite, string tool, string? session)
     {
         if (path is null)
         {
@@ -243,14 +329,15 @@ internal sealed partial class RuntimeTools(SessionRegistry sessions, CSharpBridg
         }
 
         GodotSession target = Find(session);
-        return ScreenshotTarget.ResolveInTmp(target.ProjectDir, path, overwrite, tool, target.Logger);
+        return ScreenshotTarget.ResolveInTmp(OutputPlaces.Find(target.ProjectDir, target.Logger), path, extension, overwrite, tool);
     }
 
     /// <summary>The copy of a capture to <paramref name="destination"/>, held to the .tmp folders again at the write; null without one.</summary>
-    private static Action<JsonObject>? TmpCopy(OutputTarget? destination, bool overwrite, string tool) =>
+    private static Action<JsonObject, string>? TmpCopy(OutputTarget? destination, bool overwrite, string tool) =>
         destination is null
             ? null
-            : files => CopyCapture(files, destination.FullPath, capture => ScreenshotTarget.SaveInTmp(capture, destination, overwrite, tool));
+            : (files, source) =>
+                CopyCapture(files, destination.FullPath, source, still => ScreenshotTarget.SaveInTmp(still, destination, overwrite, tool));
 
     /// <summary>
     /// <see cref="TmpCopy"/> for a call whose result stands without the copy: a copy that fails leaves path naming the
@@ -268,7 +355,7 @@ internal sealed partial class RuntimeTools(SessionRegistry sessions, CSharpBridg
             string capture = files["path"]!.GetValue<string>();
             try
             {
-                copy(files);
+                copy(files, capture);
             }
             catch (McpException e)
             {

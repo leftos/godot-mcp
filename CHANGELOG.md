@@ -8,11 +8,13 @@ What changed in each version of the godot-mcp server, newest first. The version 
 
 - `run_scratches` with `options.capture.folder` keeps each scene's log beside its screenshots, out of the 20-run prune.
 - `get_game_state` can read one node's state whole up to 40,000 characters, with `options.maxStateLength`.
+- `take_screenshot` and `save_screenshot` write WebP for a path ending in `.webp`, lossless or at a quality you choose.
 
 ### For agents
 
 - `run_scratches`: with `capture.folder`, a scene's `log` names the kept copy, `<folder>/<scene>/run-<session>-<runId>.log`.
 - `get_game_state`: `options.maxStateLength` (4000 by default) also holds for `diff_snapshots`' live read, so a game need not split its state over several nodes to stay under 4000 characters.
+- `take_screenshot`, `save_screenshot`: `options.quality` (0 to 100) makes a `.webp` lossy; `capturePath` stays the PNG, the file `crop_screenshot` can read.
 
 ## 0.49.0 - 2027-01-01
 

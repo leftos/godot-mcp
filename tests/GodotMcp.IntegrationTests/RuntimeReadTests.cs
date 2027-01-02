@@ -183,6 +183,41 @@ public sealed class RuntimeReadTests(SharedProbeSession shared) : IAsyncLifetime
     }
 
     [Fact(Timeout = TestTimeoutMs)]
+    public async Task SaveScreenshotWritesAWebpLossyAtAQualityAndLosslessWithoutOne()
+    {
+        CancellationToken cancellation = TestContext.Current.CancellationToken;
+        string folder = Path.Combine(_shared.ProbeDirectory, "docs-shots");
+        string named = Path.Combine(folder, "x.webp");
+        try
+        {
+            List<ContentBlock> blocks =
+            [
+                .. await _tools.SaveScreenshotAsync("docs-shots/x.webp", RedSquare, new(Quality: 80), cancellationToken: cancellation),
+            ];
+            JsonNode reply = JsonNode.Parse(Text(blocks))!;
+            string capture = reply["capturePath"]!.GetValue<string>();
+
+            Assert.Equal(named, reply["path"]!.GetValue<string>());
+            Assert.EndsWith(".png", capture, StringComparison.Ordinal);
+            Assert.True(File.Exists(capture), $"no capture at {capture}: {reply.ToJsonString()}");
+            byte[] lossy = File.ReadAllBytes(named);
+            Assert.Equal("RIFF"u8.ToArray(), lossy[..4]);
+            Assert.Equal("WEBP"u8.ToArray(), lossy[8..12]);
+
+            await _tools.SaveScreenshotAsync("docs-shots/x.webp", RedSquare, new(Overwrite: true), cancellationToken: cancellation);
+
+            Assert.Equal("VP8L"u8.ToArray(), File.ReadAllBytes(named)[12..16]);
+        }
+        finally
+        {
+            if (Directory.Exists(folder))
+            {
+                Directory.Delete(folder, recursive: true);
+            }
+        }
+    }
+
+    [Fact(Timeout = TestTimeoutMs)]
     public async Task TakeScreenshotCopiesTheCaptureToATmpPathAndKeepsItUnderDotGodot()
     {
         CancellationToken cancellation = TestContext.Current.CancellationToken;

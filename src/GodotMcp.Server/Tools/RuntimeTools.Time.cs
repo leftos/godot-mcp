@@ -237,7 +237,11 @@ internal sealed partial class RuntimeTools
         JsonObject parameters = BuildWaitParameters(condition, timeoutMs, options);
         ThenMark? thenMark = PrepareThenMark(options?.Then?.Record, session);
         bool overwrite = options?.Overwrite is true;
-        Action<JsonObject>? copy = KeptCopy(TmpDestination(options?.Path, overwrite, WaitForToolName, session), overwrite, WaitForToolName);
+        Action<JsonObject>? copy = KeptCopy(
+            TmpDestination(options?.Path, ScreenshotTarget.Extension, overwrite, WaitForToolName, session),
+            overwrite,
+            WaitForToolName
+        );
         TimeSpan? wallCap = options?.MaxWallMs is { } maxWallMs ? TimeSpan.FromMilliseconds(maxWallMs) : null;
         BridgeResult result = await CallWaitAsync(parameters, wallCap, session, cancellationToken);
         JsonObject reply = WaitReply(result);
