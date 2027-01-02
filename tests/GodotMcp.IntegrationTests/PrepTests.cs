@@ -210,6 +210,24 @@ public sealed partial class PrepTests : IAsyncDisposable
     }
 
     [Fact(Timeout = TestTimeouts.OwnLaunchMs)]
+    public async Task AProjectAskingForAnotherGodotIsNotLaunched()
+    {
+        CancellationToken cancellation = TestContext.Current.CancellationToken;
+        ProbeProject probe = Track(new ProbeProject());
+        File.WriteAllText(Path.Combine(probe.Directory, ProjectProfile.FileName), """{ "godot": "3.0" }""");
+
+        SessionException refused = await Assert.ThrowsAsync<SessionException>(() => LaunchAsync(probe.Directory, prepare: false, cancellation));
+
+        Assert.StartsWith(
+            $"{Path.Combine(ProjectPaths.Normalise(probe.Directory), ProjectProfile.FileName)} asks for Godot 3.0 (\"godot\"), "
+                + "and the server's Godot (",
+            refused.Message,
+            StringComparison.Ordinal
+        );
+        Assert.Empty(_harness.Sessions.List(includeStopped: true));
+    }
+
+    [Fact(Timeout = TestTimeouts.OwnLaunchMs)]
     public async Task AnInputProbeRunNeedsNoImport()
     {
         CancellationToken cancellation = TestContext.Current.CancellationToken;

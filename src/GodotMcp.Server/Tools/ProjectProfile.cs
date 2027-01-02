@@ -95,6 +95,7 @@ internal sealed partial class ProjectProfile
     private const string ScratchKey = "scratch";
     private const string ProcessesKey = "processes";
     private const string UserDataKey = "userData";
+    private const string GodotKey = "godot";
     private static readonly string[] TopLevelKeys =
     [
         "scene",
@@ -110,6 +111,7 @@ internal sealed partial class ProjectProfile
         PrepWrapperKey,
         ScratchKey,
         ProcessesKey,
+        GodotKey,
     ];
     private static readonly string[] PresetKeys =
     [
@@ -241,12 +243,43 @@ internal sealed partial class ProjectProfile
         Place top = new(path, TopLevel);
         Dictionary<string, JsonElement> keys = Keys(document.RootElement, TopLevelKeys, top);
         ProfileValues defaults = ReadValues(keys, top, session: null, description: null);
+        // Only refused here when malformed, as every key is; a launch reads the version through LoadGodot.
+        _ = GodotOf(keys, top);
         return new ProjectProfile(projectDir, true, defaults, ReadPresets(keys, top), ReadPrepWrapper(keys, top))
         {
             Scratch = ReadScratch(keys, top),
             Processes = ReadProcesses(keys, top, projectDir),
         };
     }
+
+    /// <summary>
+    /// The folder's godot-mcp.json <c>godot</c> alone, for a launch that takes nothing else from the file: a fault in any other key is
+    /// left for <see cref="Load"/> to refuse.
+    /// </summary>
+    /// <param name="projectDir">The normalised project folder.</param>
+    /// <returns>The version; null when there is no file or it sets none.</returns>
+    /// <exception cref="McpException">The file is not a JSON object, or its <c>godot</c> is malformed or there twice.</exception>
+    public static MajorMinor? LoadGodot(string projectDir)
+    {
+        string path = Path.Combine(projectDir, FileName);
+        if (!File.Exists(path))
+        {
+            return null;
+        }
+
+        using JsonDocument document = Parse(File.ReadAllText(path), path);
+        Place top = new(path, TopLevel);
+        Dictionary<string, JsonElement> keys = new(StringComparer.Ordinal);
+        foreach (JsonProperty property in ExpectObject(document.RootElement, top).EnumerateObject().Where(property => property.Name == GodotKey))
+        {
+            AddOnce(keys, property, top);
+        }
+
+        return GodotOf(keys, top);
+    }
+
+    private static MajorMinor? GodotOf(Dictionary<string, JsonElement> keys, Place top) =>
+        keys.TryGetValue(GodotKey, out JsonElement godot) ? EngineRequirement.ParseKey(godot, problem => Refused(top, problem)) : null;
 
     /// <summary>
     /// Layers the top level, then <paramref name="options"/>' preset, then the explicit arguments: scene, resolution, quiet and
@@ -623,13 +656,18 @@ internal sealed partial class ProjectProfile
                 throw UnknownKey(property.Name, allowed, place);
             }
 
-            if (!keys.TryAdd(property.Name, property.Value))
-            {
-                throw Refused(place, $"the key \"{property.Name}\" appears twice; keep one");
-            }
+            AddOnce(keys, property, place);
         }
 
         return keys;
+    }
+
+    private static void AddOnce(Dictionary<string, JsonElement> keys, JsonProperty property, Place place)
+    {
+        if (!keys.TryAdd(property.Name, property.Value))
+        {
+            throw Refused(place, $"the key \"{property.Name}\" appears twice; keep one");
+        }
     }
 
     private static McpException UnknownKey(string key, string[] allowed, Place place)

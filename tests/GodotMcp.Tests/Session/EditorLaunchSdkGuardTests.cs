@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using GodotMcp.Server.Session;
+using GodotMcp.Server.Tools;
 using GodotMcp.Server.Wire;
 using GodotMcp.Tests.Wire;
 using GodotMcp.TestSupport;
@@ -11,7 +12,8 @@ namespace GodotMcp.Tests.Session;
 
 /// <summary>
 /// run_editor refuses to open a project whose Godot.NET.Sdk is another major.minor than the server's Godot, with prepare on
-/// or off, before any prep or process; a plain game launch of the same project is not judged and starts.
+/// or off, before any prep or process; a plain game launch of the same project is not judged by that guard and starts. Every
+/// launch, a restart's included, is refused on a Godot older than the project asks for.
 /// </summary>
 [Collection(LaunchRefusesNoGlTests.GodotPathCollection)]
 public sealed class EditorLaunchSdkGuardTests : IAsyncDisposable
@@ -93,6 +95,82 @@ public sealed class EditorLaunchSdkGuardTests : IAsyncDisposable
         Assert.Equal(1, _processesStarted);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AGameLaunchOnAnOlderGodotThanTheProjectWasSavedByIsRefusedBeforeAnyProcess(bool prepare)
+    {
+        string game = Project(features: "4.9");
+        LaunchRequest request = new(game, null, [], [], Quiet: false, ShutOutRealGamepads: false, Prepare: prepare);
+
+        SessionException refused = await Assert.ThrowsAsync<SessionException>(() =>
+            _sessions
+                .LaunchAsync(request, "game", TestContext.Current.CancellationToken)
+                .WaitAsync(RegistryHarness.HangGuard, TestContext.Current.CancellationToken)
+        );
+
+        Assert.Equal(FloorRefusal(game), refused.Message);
+        Assert.Equal(0, _processesStarted);
+    }
+
+    [Fact]
+    public async Task ARestartOnAnOlderGodotIsRefusedWithItsOldGameStillRunning()
+    {
+        string game = Project();
+        LaunchRequest request = new(game, null, [], [], Quiet: false, ShutOutRealGamepads: false, Prepare: false);
+        Task<LaunchResult> launch = _sessions.LaunchAsync(request, "game", TestContext.Current.CancellationToken);
+        FakeRun run = await StartedAsync(launch);
+        using FakeBridge bridge = await FakeBridge.DialAsync(_listener.Port, run.Token, game, TestContext.Current.CancellationToken);
+        await launch.WaitAsync(RegistryHarness.HangGuard, TestContext.Current.CancellationToken);
+        Project(features: "4.9");
+
+        SessionException refused = await Assert.ThrowsAsync<SessionException>(() =>
+            _sessions
+                .RestartAsync("game", prepare: false, TestContext.Current.CancellationToken)
+                .WaitAsync(RegistryHarness.HangGuard, TestContext.Current.CancellationToken)
+        );
+
+        Assert.Equal(FloorRefusal(game), refused.Message);
+        Assert.False(run.Process.HasExited, "the refused restart stopped the old game");
+        Assert.True(Assert.Single(_sessions.List(includeStopped: false)).Live);
+        Assert.Equal(1, _processesStarted);
+    }
+
+    [Theory]
+    [InlineData("4.7.2", "is on Godot.NET.Sdk 4.7.2")]
+    [InlineData("4.8.0", "was last saved by Godot 4.9")]
+    public async Task AnEditorLaunchIsJudgedByTheSdkGuardFirstAndThenByTheProjectsVersion(string sdk, string reason)
+    {
+        string game = Project(features: "4.9", sdk);
+        LaunchRequest request = new(game, null, [], [], Quiet: false, ShutOutRealGamepads: false, Prepare: false);
+
+        SessionException refused = await Assert.ThrowsAsync<SessionException>(() =>
+            _sessions
+                .LaunchEditorAsync(request, "editor", TestContext.Current.CancellationToken)
+                .WaitAsync(RegistryHarness.HangGuard, TestContext.Current.CancellationToken)
+        );
+
+        Assert.Contains(reason, refused.Message, StringComparison.Ordinal);
+        Assert.Equal(0, _processesStarted);
+    }
+
+    [Fact]
+    public async Task APreviewOfAProjectAskingForAnotherGodotIsRefusedBeforeItsBuild()
+    {
+        string game = Project();
+        string profile = Path.Combine(game, ProjectProfile.FileName);
+        File.WriteAllText(profile, """{ "godot": "3.0" }""");
+        LaunchRequest request = new(game, "res://main.tscn", [], [], Quiet: true, ShutOutRealGamepads: false, Prepare: true) { Preview = true };
+
+        SessionException refused = await Assert.ThrowsAsync<SessionException>(() =>
+            _sessions.PreviewAsync(request, (_, _, _) => Task.FromResult(0), TestContext.Current.CancellationToken)
+        );
+
+        Assert.False(File.Exists(Path.Combine(ProjectPrep.LogFolder(game), "build.log")), "the preview built before it was refused");
+        Assert.StartsWith($"{profile} asks for Godot 3.0 (\"godot\"), and the server's Godot (", refused.Message, StringComparison.Ordinal);
+        Assert.Equal(0, _processesStarted);
+    }
+
     [Fact]
     public async Task AGameLaunchWhoseDueImportWouldRewriteTheProjectIsRefusedBeforeAnyProcess()
     {
@@ -146,12 +224,19 @@ public sealed class EditorLaunchSdkGuardTests : IAsyncDisposable
         return _launched.First();
     }
 
-    private string Project()
+    private string FloorRefusal(string game) =>
+        $"{Path.Combine(game, "project.godot")} was last saved by Godot 4.9 (config/features), and the server's Godot ({_godot}) is 4.8, "
+        + "which is older, so Godot was not started. Point GODOT_PATH at a Godot 4.9 console executable, or name the version to run on "
+        + "as \"godot\": \"4.8\" in godot-mcp.json.";
+
+    /// <summary>Writes the project, last saved by the Godot <paramref name="features"/> names, or by none when it is null.</summary>
+    private string Project(string? features = null, string sdk = "4.7.2")
     {
         string game = _temp.Combine("game");
         Directory.CreateDirectory(game);
-        File.WriteAllText(Path.Combine(game, "project.godot"), "config_version=5\n\n[application]\n\nconfig/name=\"Game\"\n");
-        File.WriteAllText(Path.Combine(game, "Game.csproj"), "<Project Sdk=\"Godot.NET.Sdk/4.7.2\" />");
+        string saved = features is null ? string.Empty : $"config/features=PackedStringArray(\"{features}\")\n";
+        File.WriteAllText(Path.Combine(game, "project.godot"), $"config_version=5\n\n[application]\n\nconfig/name=\"Game\"\n{saved}");
+        File.WriteAllText(Path.Combine(game, "Game.csproj"), $"<Project Sdk=\"Godot.NET.Sdk/{sdk}\" />");
         return game;
     }
 

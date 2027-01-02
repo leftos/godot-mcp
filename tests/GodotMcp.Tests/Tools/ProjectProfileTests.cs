@@ -10,7 +10,8 @@ namespace GodotMcp.Tests.Tools;
 public sealed class ProjectProfileTests : IDisposable
 {
     private const string TopLevelKeys =
-        "scene, userArgs, engineArgs, resolution, quiet, audible, env, projectSettings, userData, presets, prepWrapper, scratch, processes";
+        "scene, userArgs, engineArgs, resolution, quiet, audible, env, projectSettings, userData, presets, prepWrapper, scratch, processes, "
+        + "godot";
     private const string PrepWrapperShape =
         "(top level): \"prepWrapper\" must be a non-empty array of non-empty strings, the program and then its arguments";
     private const string PresetKeys = "scene, userArgs, engineArgs, resolution, quiet, audible, env, projectSettings, userData, session";

@@ -74,7 +74,7 @@ internal static class HeadlessRunner
     private static readonly UTF8Encoding Utf8NoBom = new(encoderShouldEmitUTF8Identifier: false);
 
     /// <exception cref="SessionException">
-    /// Godot or the script was not found, the prep failed, the run passed its ceiling or wrote
+    /// Godot or the script was not found, the project asks for another Godot, the prep failed, the run passed its ceiling or wrote
     /// no result, an editor session is open on the folder a write names, or the operation refused.
     /// </exception>
     public static async Task<HeadlessResult> RunAsync(SessionRegistry registry, HeadlessRequest request, CancellationToken cancellationToken)
@@ -87,6 +87,7 @@ internal static class HeadlessRunner
             RefuseEditorWrite(registry, request);
             ClearFolder(registry, projectDir);
             string godot = Installation.FindGodot();
+            EngineRequirement.Require(projectDir, godot, registry.GodotVersionOf, registry.Logger);
             string script = Installation.FindHeadlessScript();
             PrepContext context = new(
                 projectDir,

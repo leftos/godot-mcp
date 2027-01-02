@@ -578,10 +578,11 @@ internal static partial class ProjectPrep
     }
 
     /// <summary>
-    /// Refuses a due import whose Godot would rewrite the project's .csproj to another Godot.NET.Sdk version, before any
-    /// session is asked to stop and before the before-import hook runs.
+    /// Refuses a due import whose Godot would rewrite the project's .csproj to another Godot.NET.Sdk version, or is not one the
+    /// project asks for (<see cref="EngineRequirement"/>), before any session is asked to stop and before the before-import hook
+    /// runs.
     /// </summary>
-    /// <exception cref="SessionException">The server's Godot version and the project's Godot.NET.Sdk major.minor differ.</exception>
+    /// <exception cref="SessionException">The server's Godot is refused, or the godot-mcp.json's "godot" cannot be read.</exception>
     private static void RefuseSdkUpgrade(PrepContext context)
     {
         if (context.SdkJudged)
@@ -593,6 +594,8 @@ internal static partial class ProjectPrep
         {
             throw new SessionException(refusal);
         }
+
+        EngineRequirement.Require(context.ProjectDir, context.GodotVersionOf, context.Logger);
     }
 
     /// <summary>

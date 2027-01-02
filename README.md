@@ -89,7 +89,7 @@ Clone the repository and run `pwsh run.ps1 install` in it: it builds the server 
 
 ## Configuration
 
-- `GODOT_PATH`: the Godot executable the server launches. When it is not set, the server takes a `Godot*console*.exe` from the first `PATH` folder that has one; with neither, it refuses and says how to set it. `run_project`'s result names the Godot it used.
+- `GODOT_PATH`: the Godot executable the server launches. A project last saved by a newer Godot, or whose `godot-mcp.json` names another version (`"godot": "4.8"`), is refused, not started. When it is not set, the server takes a `Godot*console*.exe` from the first `PATH` folder that has one; with neither, it refuses and says how to set it. `run_project`'s result names the Godot it used.
 - `FFMPEG_PATH`: ffmpeg for recordings, when it is not on `PATH`.
 - A `godot-mcp.json` beside `project.godot` sets the project's launch defaults (scene, arguments, window size, quiet, project settings for one run) and named presets; see [docs/TOOLS.md](docs/TOOLS.md#project-profiles-godot-mcpjson).
 

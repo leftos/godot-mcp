@@ -205,9 +205,10 @@ internal sealed partial class SessionRegistry(BridgeListener listener, ILogger<G
     internal Func<ProcessStartInfo, bool, IRunProcess>? RunProcessFactory { get; init; }
 
     /// <summary>
-    /// The product version text of the Godot executable at a path, which the SDK upgrade guard reads before a launch that
-    /// could rewrite a project file: <see cref="SdkUpgradeGuard.ReadProductVersion"/> unless set, as a test sets it to stand in
-    /// for a Godot build. Each prep the registry or its sessions build gets it.
+    /// The product version text of the Godot executable at a path, read before a launch to judge it against the project's .csproj
+    /// (<see cref="SdkUpgradeGuard"/>) and the version the project asks for (<see cref="EngineRequirement"/>):
+    /// <see cref="SdkUpgradeGuard.ReadProductVersion"/> unless set, as a test sets it to stand in for a Godot build. Each prep
+    /// the registry or its sessions build gets it.
     /// </summary>
     internal Func<string, string?> GodotVersionOf { get; init; } = SdkUpgradeGuard.ReadProductVersion;
 
@@ -1587,6 +1588,13 @@ internal sealed partial class SessionRegistry(BridgeListener listener, ILogger<G
     }
 
     /// <summary>
+    /// Refuses a run_scratches run whole, before any scene, and a preview before its prep, when the server's Godot is not one the
+    /// project asks for.
+    /// </summary>
+    /// <exception cref="SessionException">The project asks for another Godot, or its godot-mcp.json's "godot" cannot be read.</exception>
+    internal void RefuseEngine(string projectDir) => EngineRequirement.Require(projectDir, GodotVersionOf, logger);
+
+    /// <summary>
     /// A run_scratches prep, once for its scenes, under the folder's prep lock as a launch's is; the scenes then launch with
     /// prepare off.
     /// </summary>
@@ -2519,7 +2527,7 @@ internal sealed partial class SessionRegistry(BridgeListener listener, ILogger<G
     /// A preview's prep under the folder's prep lock, as a launch's is. Passing <paramref name="limit"/> stops it, with its
     /// whole process tree, and refuses the preview with where the logs are and how to prepare the project beforehand.
     /// </summary>
-    /// <exception cref="SessionException">The prep failed, or it passed the preview's limit.</exception>
+    /// <exception cref="SessionException">The project asks for another Godot, the prep failed, or it passed the preview's limit.</exception>
     private async Task<PrepResult> PrepareForPreviewAsync(GodotSession session, LoadDeadline limit, CancellationToken caller)
     {
         string projectDir = session.ProjectDir;
@@ -2529,6 +2537,7 @@ internal sealed partial class SessionRegistry(BridgeListener listener, ILogger<G
             await folderLock.WaitAsync(limit.Token);
             try
             {
+                RefuseEngine(projectDir);
                 PrepContext context = new(
                     projectDir,
                     logger,

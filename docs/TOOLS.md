@@ -317,11 +317,28 @@ For an agent driving a Godot project through this server: which tool fits a job,
   A scratch session is exempt. Two caveats: when `project.godot` sets `application/config/disable_project_settings_override`, Godot reads no `override.cfg`, so neither the bridge nor these settings apply; and a bad raw value is a Godot parse error that stops Godot reading the rest of the file at that line, so only the settings after it are lost (the bridge's lines come first).
 - **Shutdown:** once the server's exit has begun, `run_project`, `restart_project`, `preview_scene` and `run_scratches` are refused with "The godot-mcp server is shutting down; no game can start now.", before any build or import runs.
 
+#### The Godot version a project asks for
+
+`GODOT_PATH` names one Godot for every project the server drives, so each launch is checked against the project first:
+
+- **`"godot": "4.8"` in `godot-mcp.json`** asks for that major.minor exactly. Any other Godot is refused.
+- **Without the key,** the version in `project.godot`'s `config/features`, which an editor writes at every save, is the oldest Godot let through. An older one is refused, a newer one is not.
+
+Patch versions are not compared. A project that states neither is not checked, and a Godot whose version cannot be read is let through with a warning on the server's stderr.
+
+`run_project`, `restart_project` (the old game keeps running), `run_editor`, `preview_scene` (before its C# build), every headless tool, `validate`'s included, and `run_scratches` (once, before any scene) are checked, whatever `prepare` says. `attach_project`, `arm_project` and `run_process` are not: you start that program yourself, or the project declares it. The refusals read:
+
+`{projectDir}\godot-mcp.json asks for Godot {asked} ("godot"), and the server's Godot ({godotPath}) is {server}, so Godot was not started. Point GODOT_PATH at a Godot {asked} console executable, or change "godot".`
+
+`{projectDir}\project.godot was last saved by Godot {asked} (config/features), and the server's Godot ({godotPath}) is {server}, which is older, so Godot was not started. Point GODOT_PATH at a Godot {asked} console executable, or name the version to run on as "godot": "{server}" in godot-mcp.json.`
+
+The check reads only that key, so a fault in another key of `godot-mcp.json` does not refuse a tool that takes nothing else from the file; a file that is no JSON object does.
+
 #### The .csproj version check
 
 Godot's C# editor plugin, which every import and editor open loads, sets the project's `Godot.NET.Sdk` to the editor's own version and saves the `.csproj`, a tracked file. So when the server's Godot is a C# build whose major.minor differs from the project's `Godot.NET.Sdk`, in either direction, the server refuses an import that is due and every `run_editor`, before Godot is started for either.
 
-A different patch version is let through, and so is a project on the same major.minor whose target framework Godot would raise. A launch with nothing to import, `prepare: "never"` included, starts the game as before. `engineArgs` that open the editor are your own request and are not judged.
+A different patch version is let through, and so is a project on the same major.minor whose target framework Godot would raise. A launch with nothing to import, `prepare: "never"` included, is not judged by this check. `engineArgs` that open the editor are your own request and are not judged.
 
 The file judged is the one Godot opens, `{name}.csproj` beside `project.godot` (`[dotnet] project/assembly_name`, else `application/config/name` made a file name). Its version is read from the `Sdk` attribute, or from the nearest `global.json`'s `msbuild-sdks` when the attribute names `Godot.NET.Sdk` alone. The refusal reads:
 
@@ -2686,15 +2703,15 @@ A `godot-mcp.json` beside `project.godot` sets launch defaults for every `run_pr
 
 Top-level keys: `scene`, `userArgs`, `engineArgs`, `resolution` (`WIDTHxHEIGHT`, lowercase `x`), `quiet`, `audible` (a bool: a quiet run keeps its audio driver), `env` (an object of strings, laid over the server's environment for the game).
 
-Also top-level keys: `userData` (`"real"`, `"scratch"` or `{"seed": "<folder>"}`, as `run_project`'s; scratch scenes fall back to it when `scratch.userData` is not set), `projectSettings` (as `run_project`'s, written into the run's `override.cfg`), `presets`, `prepWrapper`, `processes`.
+Also top-level keys: `userData` (`"real"`, `"scratch"` or `{"seed": "<folder>"}`, as `run_project`'s; scratch scenes fall back to it when `scratch.userData` is not set), `projectSettings` (as `run_project`'s, written into the run's `override.cfg`), `presets`, `prepWrapper`, `processes`, `godot` (the Godot version the project runs on, such as `"4.8"`; see [The Godot version a project asks for](#the-godot-version-a-project-asks-for)).
 
-Each preset under `presets` takes the same keys but `presets`, plus `session` and `description` (what the preset is for; an unknown `options.preset` is refused listing each preset as `name (description)`). The file may carry `//` and `/* */` comments and trailing commas, so a value can sit beside a note on why it is set.
+Each preset under `presets` takes the launch keys among them, plus `session` and `description` (what the preset is for; an unknown `options.preset` is refused listing each preset as `name (description)`). The file may carry `//` and `/* */` comments and trailing commas, so a value can sit beside a note on why it is set.
 
 `run_project`'s `options.preset` layers a preset over the top level, and the call's own arguments override both: `scene`, `resolution`, `quiet`, `audible` and `userData` are replaced by the later layer, `userArgs` and `engineArgs` append, and `env` merges per variable (the call over the preset over the top level; no variable can be removed), as `projectSettings` does per setting name (a name given twice in one file's object is refused with the file's path).
 
 In the file, a `GODOT_MCP_*` name in any case, an empty name, a name holding `=` or NUL, two names differing only in case, and a non-string value or one holding NUL are refused with the file's path. The session name is `options.session`, else the preset's `session`, else the folder's.
 
-Parsing is strict: an unknown key, a wrong type or a bad resolution refuses the launch with the file's path and the fix. `restart_project` reuses the merged launch and does not re-read the file. The profile is not a tool and applies to `run_project` only, except `prepWrapper`.
+Parsing is strict: an unknown key, a wrong type or a bad resolution refuses the launch with the file's path and the fix. `restart_project` reuses the merged launch and does not re-read the file. The profile is not a tool and applies to `run_project` only, except `prepWrapper` and `godot`.
 
 `prepWrapper` (an array of strings: a program, then its arguments) runs the prep's processes, the C# build, the import and a process's `prep`, through a project's own wrapper such as a gate script, for every tool that preps: launch, restart, preview and the headless tools. `validate`'s Compile-items listing (`dotnet msbuild`, for a `.cs` target) runs through it too, in a light slot; with no wrapper it runs dotnet directly.
 

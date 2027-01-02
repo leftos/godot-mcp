@@ -649,6 +649,22 @@ public sealed class ProjectPrepChecksTests : IDisposable
         Assert.Equal(SdkRefusal(game), refused.Message);
     }
 
+    [Fact]
+    public async Task ADueImportOnAnOlderGodotThanTheProjectWasSavedByIsRefused()
+    {
+        string game = ImportDueGame();
+        string projectFile = Path.Combine(game, "project.godot");
+        File.AppendAllText(projectFile, "config/features=PackedStringArray(\"4.9\", \"Forward Plus\")\n");
+        using BridgeListener listener = new(NullLogger<BridgeListener>.Instance);
+        using SessionRegistry registry = SeamRegistry(listener);
+
+        SessionException refused = await Assert.ThrowsAsync<SessionException>(() =>
+            registry.PrepareFolderAsync(game, TestContext.Current.CancellationToken)
+        );
+
+        Assert.StartsWith($"{projectFile} was last saved by Godot 4.9 (config/features)", refused.Message, StringComparison.Ordinal);
+    }
+
     private SessionRegistry SeamRegistry(BridgeListener listener) =>
         new(listener, NullLogger<GodotSession>.Instance)
         {

@@ -314,6 +314,23 @@ public sealed class HeadlessTests : IAsyncDisposable
     }
 
     [Fact(Timeout = TestTimeouts.OwnLaunchMs)]
+    public async Task AProjectAskingForAnotherGodotIsNotValidated()
+    {
+        CancellationToken cancellation = TestContext.Current.CancellationToken;
+        ProbeProject probe = Track(new ProbeProject());
+        WriteFile(probe.Directory, ProjectProfile.FileName, """{ "godot": "3.0" }""");
+
+        McpException refused = await Assert.ThrowsAsync<McpException>(() => ValidateAsync(probe.Directory, ["res://main.gd"], cancellation));
+
+        Assert.StartsWith(
+            $"{Path.Combine(ProjectPaths.Normalise(probe.Directory), ProjectProfile.FileName)} asks for Godot 3.0 (\"godot\"), "
+                + "and the server's Godot (",
+            refused.Message,
+            StringComparison.Ordinal
+        );
+    }
+
+    [Fact(Timeout = TestTimeouts.OwnLaunchMs)]
     public async Task ACSharpFileOutsideTheCompileItemsIsRefused()
     {
         CancellationToken cancellation = TestContext.Current.CancellationToken;

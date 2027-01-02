@@ -921,12 +921,13 @@ internal sealed partial class GodotSession(SessionSpec spec, SessionRegistry reg
     }
 
     /// <summary>
-    /// Refuses opening the project in the editor when the editor's Godot version and the project's Godot.NET.Sdk major.minor
-    /// differ, since the editor's C# plugin would rewrite the project file to its own version. A game launch is not judged
-    /// here: only its prep's due import is.
+    /// Refuses a launch on a Godot the project cannot use: first opening it in the editor when the editor's version and the
+    /// project's Godot.NET.Sdk major.minor differ, since the editor's C# plugin would rewrite the project file to its own
+    /// version (a game launch's due import is judged for that by its prep), then any launch on a Godot the project does not ask
+    /// for (<see cref="EngineRequirement"/>).
     /// </summary>
-    /// <exception cref="SessionException">The editor's Godot version and the project's Godot.NET.Sdk major.minor differ.</exception>
-    private void RefuseSdkUpgrade(LaunchRequest request, string godotPath)
+    /// <exception cref="SessionException">The Godot is refused, or the godot-mcp.json's "godot" cannot be read.</exception>
+    private void RefuseWrongGodot(LaunchRequest request, string godotPath)
     {
         if (
             request.EditorHost is not null
@@ -935,6 +936,8 @@ internal sealed partial class GodotSession(SessionSpec spec, SessionRegistry reg
         {
             throw new SessionException(refusal);
         }
+
+        EngineRequirement.Require(ProjectDir, godotPath, registry.GodotVersionOf, _logger);
     }
 
     /// <summary>
@@ -947,7 +950,8 @@ internal sealed partial class GodotSession(SessionSpec spec, SessionRegistry reg
     /// <param name="previous">The run a restart replaces, stopped after the prep and continued by the new run's output; null for a launch.</param>
     /// <param name="cancellationToken">Cancels the wait for the lock and the prep.</param>
     /// <exception cref="SessionException">
-    /// Godot was not found, the prep failed, the project has its own override.cfg, or Godot could not start.
+    /// Godot was not found or is not one the project can use, the prep failed, the project has its own override.cfg, or Godot
+    /// could not start.
     /// </exception>
     private async Task<PreparedRun> PrepareAndStartAsync(LaunchRequest request, GodotRun? previous, CancellationToken cancellationToken)
     {
@@ -956,7 +960,7 @@ internal sealed partial class GodotSession(SessionSpec spec, SessionRegistry reg
         try
         {
             string godotPath = Installation.FindGodot();
-            RefuseSdkUpgrade(request, godotPath);
+            RefuseWrongGodot(request, godotPath);
             PrepContext context = new(
                 ProjectDir,
                 _logger,

@@ -5,6 +5,7 @@ using GodotMcp.IntegrationTests.Fixtures;
 using GodotMcp.Server.Session;
 using GodotMcp.Server.Tools;
 using GodotMcp.TestSupport;
+using ModelContextProtocol;
 
 namespace GodotMcp.IntegrationTests;
 
@@ -338,6 +339,26 @@ public sealed class ScratchRunnerTests : ScratchRunBase
         Assert.Equal("green", scene["verdict"]!.GetValue<string>());
         Assert.Equal("agent-a.scratch-ScratchGreen", scene["session"]!.GetValue<string>());
         Assert.Contains(_harness.Sessions.List(includeStopped: true), session => session.Name == "agent-a.scratch-ScratchGreen");
+    }
+
+    [Fact(Timeout = TestTimeouts.OwnLaunchMs)]
+    public async Task ARunOfAProjectAskingForAnotherGodotIsRefusedWhole()
+    {
+        CancellationToken cancellation = TestContext.Current.CancellationToken;
+        string profile = """{ "godot": "3.0", "scratch": { "folder": "scratch" } }""";
+        await File.WriteAllTextAsync(Path.Combine(_probe.Directory, ProjectProfile.FileName), profile, cancellation);
+
+        McpException refused = await Assert.ThrowsAsync<McpException>(() =>
+            RunAsync(_probe.Directory, ["ScratchGreen"], options: null, cancellation)
+        );
+
+        Assert.StartsWith(
+            $"{Path.Combine(ProjectPaths.Normalise(_probe.Directory), ProjectProfile.FileName)} asks for Godot 3.0 (\"godot\"), "
+                + "and the server's Godot (",
+            refused.Message,
+            StringComparison.Ordinal
+        );
+        Assert.Empty(_harness.Sessions.List(includeStopped: true));
     }
 
     /// A scratch's session is stopped once its scene quits and its game has exited, yet it still names the game's pid: the

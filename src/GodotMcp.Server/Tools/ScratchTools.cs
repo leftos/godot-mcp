@@ -216,6 +216,7 @@ internal sealed class ScratchTools(SessionRegistry sessions, CSharpBridge csharp
         {
             ScratchOptions given = options ?? new ScratchOptions();
             ScratchPlan plan = Plan(projectPath, scenes, given);
+            sessions.RefuseEngine(plan.ProjectDir);
             if (given.Background ?? false)
             {
                 return StartBackground(plan);

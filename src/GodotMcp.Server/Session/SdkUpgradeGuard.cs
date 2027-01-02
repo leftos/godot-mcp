@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Globalization;
 using System.Text.Json;
 using System.Xml;
 using System.Xml.Linq;
@@ -333,24 +332,6 @@ internal static partial class SdkUpgradeGuard
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Could not read {GlobalJson}, so it gives no Godot.NET.Sdk version.")]
     private static partial void LogGlobalJsonUnreadable(ILogger logger, Exception exception, string globalJson);
-
-    /// <summary>A parsed major.minor, written <c>{Major}.{Minor}</c>.</summary>
-    private readonly record struct MajorMinor(int Major, int Minor)
-    {
-        /// <summary>The leading major.minor of a dotted version such as <c>4.7.2.stable.mono.official</c>, or null.</summary>
-        public static MajorMinor? Parse(string text)
-        {
-            string[] parts = text.Split('.');
-            return
-                parts.Length >= 2
-                && int.TryParse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture, out int major)
-                && int.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out int minor)
-                ? new MajorMinor(major, minor)
-                : null;
-        }
-
-        public override string ToString() => $"{Major}.{Minor}";
-    }
 
     /// <summary>The project's Godot.NET.Sdk version as written and its parsed major.minor.</summary>
     private readonly record struct ProjectVersion(string Text, MajorMinor Version);

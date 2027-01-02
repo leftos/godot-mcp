@@ -1026,7 +1026,10 @@ The user's two Godot projects (opening-hand and delve-the-dungeon, both C#, Godo
 62. **Godot 4.7.2 and 4.8 are both supported** (GMCP-677; an orchestrator decision, not an owner ruling). They are the two builds that are tested.
     - **Citations:** engine behaviour stays cited from 4.7.2, with a "4.8:" note only where 4.8 behaves differently.
     - **What tests each:** the gate runs 4.7.2 (`.gate/toolchain.toml`); 4.8 runs through `run.ps1`'s `-Engine` and CI's `gdtest on Godot 4.8` job.
-    - **No version check at launch:** no launch warns about or refuses another version. Only the C# helper refuses a minor it does not name (`SupportedGodotSharp`).
+    - **A project's own version is checked at launch** (GMCP-718, asked by airport-life; an orchestrator decision, not an owner ruling), since one `GODOT_PATH` serves projects on both. `godot-mcp.json`'s `"godot": "<major>.<minor>"` is matched exactly; without it, `project.godot`'s `config/features` is a floor, so an older Godot is refused and a newer one let through.
+
+      A floor and not an exact match, because every 4.7 project also runs on 4.8, and an editor writes its own version there at each save (`core/config/project_settings.cpp`) while a running game checks nothing. The key overrides the floor both ways. The C# helper still refuses a minor it does not name (`SupportedGodotSharp`).
+    - **Ruled out:** reading the version from the `.csproj` (a GDScript project has none), comparing patch versions, and choosing among several installed Godots, which is a separate piece of work.
 
 ## Wire
 
