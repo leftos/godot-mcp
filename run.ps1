@@ -40,10 +40,10 @@ watchdog.
            cannot resolve. itest -InGate, the form the gate runs, does what follows in the process it is started in:
            the integration tests against the real Godot (GODOT_PATH, else a Godot*console*.exe on PATH), in the class
            groups of the table at the top of this script, which run in the lanes of the table below it: timing
-           (lifecycle, stopping, watchdog, input, time, recording, capture, reads: the groups that assert wall-clock
-           times), scratch (scratch, scratchfolder, scratchparallel, scratchuntil), build (prep, scene, csharp, editorcs,
-           scratchpace) and untimed (sessions, attach, headless, nodes, scratchsteps, scratchbackground, editor). It
-           first checks that every
+           (lifecycle, watchdog, input, time, recording, capture: the groups that assert wall-clock times), scratch
+           (scratch, scratchfolder, scratchparallel, scratchuntil), build (prep, scene, csharp, editorcs, scratchpace),
+           untimed (sessions, attach, headless, nodes, editor) and runtime (reads, stopping, scratchsteps,
+           scratchbackground). It first checks that every
            `public sealed class <Name>Tests` in tests/GodotMcp.IntegrationTests is in exactly one group, every listed
            class exists, every group is in exactly one lane that names only groups, and the heavy groups and rules
            tables name only groups, and stops with status 1 before running anything when not.
@@ -294,14 +294,15 @@ $itestGroups = [ordered]@{
 }
 # The lanes the groups run in: each lane's groups one at a time in this order, the lanes at once. The timing lane keeps
 # the groups that assert wall-clock times apart from each other. The scratch lane holds the scratch-scene groups, whose
-# bounds are all game time or hang guards in minutes; the build and untimed lanes hold the rest, the C# builds
-# (scratchpace's among them) and headless runs split between them beside the session tests. Every group is in exactly
-# one lane; itest refuses to run while one is not.
+# bounds are all game time or hang guards in minutes; the build, untimed and runtime lanes hold the rest: the C# builds
+# (scratchpace's among them), the headless runs beside the session tests, and the other groups that play the probe. Every
+# group is in exactly one lane; itest refuses to run while one is not.
 $itestLanes = [ordered]@{
-    timing  = @('lifecycle', 'stopping', 'watchdog', 'input', 'time', 'recording', 'capture', 'reads')
+    timing  = @('lifecycle', 'watchdog', 'input', 'time', 'recording', 'capture')
     scratch = @('scratch', 'scratchfolder', 'scratchparallel', 'scratchuntil')
     build   = @('prep', 'scene', 'csharp', 'editorcs', 'scratchpace')
-    untimed = @('sessions', 'attach', 'headless', 'nodes', 'scratchsteps', 'scratchbackground', 'editor')
+    untimed = @('sessions', 'attach', 'headless', 'nodes', 'editor')
+    runtime = @('reads', 'stopping', 'scratchsteps', 'scratchbackground')
 }
 # The groups whose tests run dotnet builds of the CsProbe project on top of their Godot runs: each takes a heavy gate
 # slot, in whichever lane it runs, and every other group a light one.
