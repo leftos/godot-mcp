@@ -2,6 +2,16 @@
 
 What changed in each version of the godot-mcp server, newest first. The version is `VersionPrefix` in `Directory.Build.props`, and the build stamps the commit after a `+` (`0.3.1+<sha>`). Builds before 0.1.0 carry no version.
 
+## Unreleased
+
+### Added
+
+- `run_scratches` with `options.capture.folder` keeps each scene's log beside its screenshots, out of the 20-run prune.
+
+### For agents
+
+- `run_scratches`: with `capture.folder`, a scene's `log` names the kept copy, `<folder>/<scene>/run-<session>-<runId>.log`.
+
 ## 0.49.0 - 2027-01-01
 
 ### Added

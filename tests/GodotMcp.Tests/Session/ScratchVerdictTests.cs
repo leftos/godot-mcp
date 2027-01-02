@@ -80,6 +80,16 @@ public sealed class ScratchVerdictTests
     }
 
     [Fact]
+    public void ARedReplayAloneGivesItsLogWhichHoldsBothPlays()
+    {
+        ScratchSceneResult first = ScratchVerdict.Judge(Seen(Step(0) with { CallError = "x" }) with { Log = "a" }, Plain);
+        ScratchSceneResult redReplay = ScratchVerdict.Judge(Seen(Step(0) with { CallError = "x" }) with { Log = "b" }, Plain);
+
+        Assert.Equal("b", ScratchVerdict.Alone(first, redReplay).Log);
+        Assert.Equal("a", ScratchVerdict.Alone(first, redReplay with { Log = null }).Log);
+    }
+
+    [Fact]
     public void ARedSceneCarriesTheFreeMemoryItLaunchedWith()
     {
         ScratchSceneResult red = ScratchVerdict.Judge(Seen(Step(0) with { CallError = "x" }) with { FreeMemoryMb = 7800 }, Plain);

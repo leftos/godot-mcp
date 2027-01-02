@@ -172,6 +172,57 @@ public sealed class ScratchShotTests
     }
 
     [Fact]
+    public void ARunLogIsCopiedIntoItsScenesFolderOfTheKeptFolder()
+    {
+        using TempDirectory temp = new();
+        string project = CreateCheckout(temp);
+        var places = OutputPlaces.Find(project, new RecordingLogger());
+        string log = temp.Combine("run-delve.scratch-Fight-20261101T000000-abcd.log");
+        File.WriteAllText(log, "the scene's own line");
+        string folder = Path.Combine(project, ".tmp", "shots");
+
+        string kept = ScratchRunLogs.Keep(log, folder, "Fight", places);
+
+        Assert.Equal(Path.Combine(folder, "Fight", "run-delve.scratch-Fight-20261101T000000-abcd.log"), kept);
+        Assert.Equal("the scene's own line", File.ReadAllText(kept));
+    }
+
+    [Fact]
+    public void AKeptRunLogIsRefusedOnceItsFolderLeadsOutsideTmp()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "junctions are a Windows link");
+        using TempDirectory temp = new();
+        string project = CreateCheckout(temp);
+        var places = OutputPlaces.Find(project, new RecordingLogger());
+        string folder = Path.Combine(project, ".tmp", "shots");
+        string log = temp.Combine("run-delve.scratch-Fight-20261101T000000-abcd.log");
+        File.WriteAllText(log, "x");
+        string inside = Directory.CreateDirectory(Path.Combine(project, "docs")).FullName;
+        Directory.CreateDirectory(Path.GetDirectoryName(folder)!);
+        Links.MakeJunction(folder, inside);
+
+        McpException refused = Assert.Throws<McpException>(() => ScratchRunLogs.Keep(log, folder, "Fight", places));
+
+        Assert.Equal("run_scratches writes its shots only into the checkout's or the main checkout's .tmp folder", refused.Message);
+        Assert.Empty(Directory.EnumerateFileSystemEntries(inside));
+    }
+
+    [Fact]
+    public void AMissingRunLogFailsTheCopyWithTheIoError()
+    {
+        using TempDirectory temp = new();
+        string project = CreateCheckout(temp);
+        var places = OutputPlaces.Find(project, new RecordingLogger());
+
+        McpException refused = Assert.Throws<McpException>(() =>
+            ScratchRunLogs.Keep(temp.Combine("gone.log"), Path.Combine(project, ".tmp", "shots"), "Fight", places)
+        );
+
+        FileNotFoundException cause = Assert.IsType<FileNotFoundException>(refused.InnerException);
+        Assert.Equal(cause.Message, ScreenshotTarget.ReasonOf(refused));
+    }
+
+    [Fact]
     public void AnUntilReplyWithAWarningGivesTheWarningAsWhyThereIsNoShot()
     {
         (string? capture, string? reason) = ScratchRun.UntilShot(JsonNode.Parse("""{"met": true, "warning": "the frame was not drawn"}"""));

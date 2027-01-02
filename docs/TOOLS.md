@@ -678,6 +678,8 @@ The launch goes ahead unchecked when the project file is not readable XML or can
 
   Every run session writes one; an attached session has no output. A `run_scratches` scene writes its own per run, `run-<session>-<runId>.log` (`runId` as `<UTC yyyyMMddTHHmmss>-<4 hex>`), so repeated runs of one scene keep every log; the scene's result names it as `log`.
 
+  A scene's replay alone appends to its first play's file. With `options.capture.folder` the result's `log` names a copy of the file in that folder, while `get_debug_output` still names this one.
+
   Beside the game's own lines it holds one line per played step whose status is not empty and not the step's name, `[godot-mcp] step <index> <name>: <status>`, written by the server into the file only (never into `get_debug_output`, `scratch.patterns` or a step's `lines`), so a green step's reading is there without a rerun; and each scratch run start keeps only the 20 newest such files. A process session's output is also in `.godot/godot-mcp/process-<session>.log`.
 
   Right after a failed step's status line, a scene's run log also holds `[godot-mcp] step <index> <name> failed: <reason>`, the reason being the text the scene's `failedAt.error` gives for that step (a hung until, a feed error, a matched pattern), in the file only too; a step that did not fail logs nothing, so a copy of the log alone says why a step stopped.
@@ -1183,6 +1185,10 @@ There is no tool for it: Godot's own debug drawing answers, through tools that e
   The game resumes after each shot, so the walk goes on as without it. The file is `<project>/.godot/godot-mcp/scratch-<runId>/<scene folder>/<index>-<step>.png`, the step name made file-safe, and its absolute path is the step's `screenshot` in `details`, beside the `window` and `viewport` sizes it was taken in; no preview image comes back.
 
   `folder` keeps the shots out of the prune below: a folder under the checkout's `.tmp/` (`.tmp/shots`), or the main checkout's `.tmp` named by its full path. Each shot is then `<folder>/<scene folder>/<index>-<step>.png`, and nothing prunes it. It is made at the run's start and held to `take_screenshot`'s `.tmp` rule when planned, then and at each write.
+
+  Each scene's run log is kept there too: once the scene's game has stopped, `run-<session>-<runId>.log` is copied into `<folder>/<scene folder>/`, and the scene's `log` names the copy. Its name holds the run's id, so a later run into the same folder keeps both logs. A scene that did not start and a cancelled call keep none. A scene that fails again in its replay alone names the replay's copy, which holds both plays.
+
+  A copy that fails is the scene warning `the run log could not be kept in options.capture.folder: <reason>`, and `log` then names the original.
 
   Use one folder per run: a later run, or one at the same time, replaces files of the same name and leaves the others, so shots of two runs mix. In a linked worktree `.tmp/` is that worktree's own and goes when it is removed.
 

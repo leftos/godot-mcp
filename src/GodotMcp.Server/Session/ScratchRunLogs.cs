@@ -1,5 +1,7 @@
 using System.Text.RegularExpressions;
+using GodotMcp.Server.Tools;
 using Microsoft.Extensions.Logging;
+using ModelContextProtocol;
 
 namespace GodotMcp.Server.Session;
 
@@ -21,6 +23,15 @@ internal static partial class ScratchRunLogs
     /// <param name="sessionName">The scene's scratch session name.</param>
     /// <param name="runId">The scratch run's id, in <see cref="ScratchBackgroundRun.NewRunId"/>'s form.</param>
     internal static string PathFor(string logFolder, string sessionName, string runId) => Path.Combine(logFolder, $"run-{sessionName}-{runId}.log");
+
+    /// <summary>
+    /// Copies a scene's run log to <paramref name="keptFolder"/>/<paramref name="sceneFolder"/>/ under its own name, out of the
+    /// prune's reach, held to the .tmp folders at the write.
+    /// </summary>
+    /// <returns>The kept copy's full path.</returns>
+    /// <exception cref="McpException">The destination breaks the .tmp rule now, or the copy failed.</exception>
+    internal static string Keep(string logPath, string keptFolder, string sceneFolder, OutputPlaces places) =>
+        ScreenshotTarget.SaveLogInTmp(logPath, Path.Combine(keptFolder, sceneFolder, Path.GetFileName(logPath)), places, ScratchTools.ToolName);
 
     /// <summary>
     /// Deletes every scratch run log in <paramref name="logFolder"/> but the <paramref name="keep"/> newest by last write time,

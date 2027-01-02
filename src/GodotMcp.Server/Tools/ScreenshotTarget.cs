@@ -146,6 +146,29 @@ internal static class ScreenshotTarget
     }
 
     /// <summary>
+    /// Copies the log at <paramref name="logPath"/>, a file the server itself wrote, to <paramref name="destination"/>, a
+    /// .log held to the .tmp folders, replacing a file there. The log may still be held open by its writer.
+    /// </summary>
+    /// <returns>The written file's full path.</returns>
+    /// <exception cref="McpException">The destination breaks the .tmp rule, or the copy failed.</exception>
+    internal static string SaveLogInTmp(string logPath, string destination, OutputPlaces places, string tool)
+    {
+        OutputTarget target = OutputDestination.Check(places, destination, ".log");
+        CheckInTmp(target, tool);
+        try
+        {
+            using FileStream source = new(logPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            OutputDestination.CopyReplacing(source, target.FullPath, overwrite: true);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            throw new McpException($"copying the log to {target.Requested} failed: {e.Message}", e);
+        }
+
+        return target.FullPath;
+    }
+
+    /// <summary>
     /// Holds the target to the .tmp folders again, then writes <paramref name="png"/> to it, replacing the file there only
     /// when <paramref name="overwrite"/>.
     /// </summary>

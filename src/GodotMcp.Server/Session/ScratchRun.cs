@@ -221,7 +221,7 @@ internal sealed record ScratchCapture(IReadOnlyList<ScratchStepToken>? Steps)
 
     /// <summary>
     /// options.capture.folder resolved to its absolute path, held to the .tmp folders; null keeps the shots in the run's own
-    /// folder (ShotRoot).
+    /// folder (ShotRoot). When given, each scene's run log is kept under it beside its shots.
     /// </summary>
     public string? Folder { get; init; }
 
@@ -1178,9 +1178,9 @@ internal sealed class ScratchRun
     }
 
     /// <summary>
-    /// Creates options.capture.folder once before any scene starts, held to the .tmp folders again first, so no scene's failed
-    /// copy removes it under the others; a refusal or a failure is logged and the run goes on, each shot then failing as a
-    /// step warning.
+    /// Creates options.capture.folder, where the run's shots and run logs are kept, once before any scene starts, held to the
+    /// .tmp folders again first, so no scene's failed copy removes it under the others; a refusal or a failure is logged and
+    /// the run goes on, each shot then failing as a step warning.
     /// </summary>
     internal static void CreateKeptFolder(string projectDir, string keptFolder, ILogger logger)
     {
@@ -1201,8 +1201,8 @@ internal sealed class ScratchRun
     }
 
     /// <summary>
-    /// Makes the folder this run keeps its shots in before any scene plays: options.capture.folder when given, else the run's
-    /// own folder (<see cref="ShotRoot"/>).
+    /// Makes the folder this run keeps its shots in before any scene plays: options.capture.folder when given, which also keeps
+    /// the run logs, else the run's own folder (<see cref="ShotRoot"/>).
     /// </summary>
     private static void CreateShotFolders(ScratchPlan plan, string runId, ILogger logger)
     {
@@ -1649,6 +1649,7 @@ internal sealed class ScratchRun
 
         ScratchObservation seen = await WalkAsync(session, cancellationToken);
         StopResult stopped = await StopTakingWatchAsync(session);
+        KeepLog();
         (OutputPage stdout, OutputPage stderr, _) = Output(session);
         return seen with
         {
@@ -1658,7 +1659,30 @@ internal sealed class ScratchRun
             ExitLines = [.. _paceLines, .. Window(stdout, stderr, _mark, EveryLine, _nonce)],
             Warnings = [.. _warnings],
             Watch = _watch,
+            Log = _logPath,
         };
+    }
+
+    /// <summary>
+    /// With options.capture.folder, copies the scene's run log, closed by the stop, beside its shots (<see cref="ScratchRunLogs.Keep"/>)
+    /// and names the copy as the scene's log; a copy that fails is a warning and the log stays the original.
+    /// </summary>
+    private void KeepLog()
+    {
+        if (_plan.Capture?.Folder is not { } kept || _logPath is not { } log)
+        {
+            return;
+        }
+
+        try
+        {
+            _places ??= OutputPlaces.Find(_plan.ProjectDir, _registry.Logger);
+            _logPath = ScratchRunLogs.Keep(log, kept, _shotFolder, _places);
+        }
+        catch (McpException e)
+        {
+            _warnings.Add($"the run log could not be kept in options.capture.folder: {ScreenshotTarget.ReasonOf(e)}");
+        }
     }
 
     /// <summary>

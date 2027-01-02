@@ -217,6 +217,10 @@ public sealed class ScratchLookRunTests : ScratchRunBase
                 Assert.True(File.Exists(shot), shot);
             }
 
+            string log = Path.GetFullPath(scene["log"]!.GetValue<string>());
+            Assert.Equal(Path.Combine(keptFolder!, Released, Path.GetFileName(log)), log);
+            Assert.Contains("[godot-mcp] step 0 hold", await File.ReadAllTextAsync(log, cancellation), StringComparison.Ordinal);
+            Assert.True(File.Exists(Path.Combine(_probe.Directory, ".godot", "godot-mcp", Path.GetFileName(log))), log);
             Assert.False(Directory.Exists(Path.Combine(_probe.Directory, ".godot", "godot-mcp", $"scratch-{runId}")));
         }
         finally

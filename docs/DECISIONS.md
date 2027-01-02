@@ -693,7 +693,7 @@ The user's two Godot projects (opening-hand and delve-the-dungeon, both C#, Godo
 
       `restart_project` stops a process and starts its stored command (`args` included) and `ready` again; its `prepare` means nothing, and it runs the process's own `prep` again first when the profile declares one (below).
     - **A run session writes its whole output to `run-<session>.log`** beside a process session's `process-<session>.log`, in `.godot/godot-mcp/`, reported as `log` by `run_project`, `restart_project` and `get_debug_output`.
-        - GMCP-220, an orchestrator decision, not an owner ruling: the file is named `run-<session>.log`, truncated at a fresh launch and appended to on a restart, and every run session writes one, a `run_scratches` scene's included.
+        - GMCP-220, an orchestrator decision, not an owner ruling: the file is named `run-<session>.log`, truncated at a fresh launch and appended to on a restart, and every run session writes one. A `run_scratches` scene's holds the run's id in its name and is appended to, so a replay alone adds to its first play's.
         - GMCP-220, an orchestrator decision, not an owner ruling: it closes when the run's output ends (and on cancel, by the time `stop_project` returns, and at dispose), so a stopped session never pins its project folder.
     - **A process may declare a `prep` command** (GMCP-219, an orchestrator decision, not an owner ruling). It is shaped like `command`, runs once before the process starts and again on `restart_project`, and goes through the project's `prepWrapper` (unwrapped when there is none).
 
@@ -1010,6 +1010,8 @@ The user's two Godot projects (opening-hand and delve-the-dungeon, both C#, Godo
 
     A citation into the Godot source keeps its file and lines, because it is made against a fixed tag, which it names.
 60. **Step shots are kept by naming a folder, not by a keep flag** (GMCP-661, asked by world-of-intrigue; an orchestrator decision, not an owner ruling). `options.capture.folder` is held to the `.tmp` rule of decision 32 when planned, at the run's start and at each write, so a link swapped in between is refused. Nothing prunes it, and a later run replaces files of the same name.
+
+    - **The scene's run log goes there too** (GMCP-716, an orchestrator decision, not an owner ruling), copied after the stop has closed it, and the scene's `log` names the copy. `capture` needs `windowed: true`, so a headless run's logs still go by the prune.
 
     - **Ruled out: a keep flag on the run**, which would leave kept folders under `.godot/` with nothing that ever clears them, and no path the caller chose.
 61. **A Godot that would rewrite a project's `.csproj` is not started** (GMCP-669; an orchestrator decision, not an owner ruling). Driving a game never upgrades it: when the server's mono Godot and the project's `Godot.NET.Sdk` differ in major.minor, a due import and `run_editor` are refused, naming the two ways on.

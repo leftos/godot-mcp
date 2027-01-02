@@ -738,7 +738,7 @@ internal static partial class ScratchVerdict
 
     /// <summary>
     /// A scene's entry after its replay alone: the replay's, marked alone, when it played green; else the first run's, marked
-    /// not alone, with the step the replay failed at. The seconds are both runs'.
+    /// not alone, with the step the replay failed at and the replay's log, which holds both plays. The seconds are both runs'.
     /// </summary>
     public static ScratchSceneResult Alone(ScratchSceneResult first, ScratchSceneResult replay)
     {
@@ -756,6 +756,7 @@ internal static partial class ScratchVerdict
                 Seconds = seconds,
                 Alone = false,
                 AloneFailedAt = replay.FailedAt,
+                Log = replay.Log ?? first.Log,
                 PeakPrivateMb = peak,
             };
     }

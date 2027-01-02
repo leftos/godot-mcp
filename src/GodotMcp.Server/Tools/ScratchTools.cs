@@ -557,7 +557,7 @@ internal sealed class ScratchTools(SessionRegistry sessions, CSharpBridge csharp
     private const string StepsLabel = "options.steps";
 
     /// <summary>
-    /// options.capture as the plan holds it: the steps to shoot for every scene or per scene, and the folder to keep the shots in;
+    /// options.capture as the plan holds it: the steps to shoot for every scene or per scene, and the folder to keep the shots and run logs in;
     /// null when left out, which shoots every played step.
     /// </summary>
     /// <exception cref="McpException">
@@ -588,8 +588,8 @@ internal sealed class ScratchTools(SessionRegistry sessions, CSharpBridge csharp
     }
 
     /// <summary>
-    /// options.capture.folder resolved to its absolute path, held to the checkout's and the main checkout's .tmp folders as
-    /// crop_screenshot's options.path is; null when left out. Refused when the folder, or a path above it, is a file.
+    /// options.capture.folder, which keeps the shots and run logs, resolved to its absolute path, held to the checkout's and the
+    /// main checkout's .tmp folders as crop_screenshot's options.path is; null when left out. Refused when the folder, or a path above it, is a file.
     /// </summary>
     /// <exception cref="McpException">
     /// The folder is empty or whitespace, is or lies under a file, or a file in it would break the .tmp rule.
@@ -1762,7 +1762,8 @@ internal sealed record ScratchOptions(
             + "goes on after each shot. Each shot is <project>/.godot/godot-mcp/scratch-<runId>/<scene>/<index>-<step>.png, or "
             + "<options.capture.folder>/<scene>/<index>-<step>.png when given (the step name made file-safe), listed as "
             + "screenshot, its absolute path, in the step's details entry, which a scene with a shot always lists; no preview "
-            + "image. A shot that fails is a warning, never a red step."
+            + "image. With options.capture.folder each scene's run log is copied to <options.capture.folder>/<scene>/ once its game "
+            + "has stopped, and the scene's log names that copy. A shot that fails is a warning, never a red step."
     )]
         ScratchCaptureOptions? Capture = null,
     [property: Description(
@@ -1788,7 +1789,8 @@ internal sealed record ScratchCaptureOptions(
     [property: Description(
         "A folder under the checkout's .tmp/ (a path starting .tmp/, such as .tmp/shots), or the main checkout's .tmp named by its "
             + "full path, to write the shots into instead of the run's own folder under .godot/godot-mcp, which later runs prune: "
-            + "each shot is <folder>/<scene>/<index>-<step>.png, replacing a file of that name, and the folder is never pruned. Use "
+            + "each shot is <folder>/<scene>/<index>-<step>.png, replacing a file of that name, and the folder is never pruned. "
+            + "Each scene's run log is kept there too, under <folder>/<scene>/ and its own name. Use "
             + "one folder per run, since a later run replaces files of the same name and leaves the others. Held to the .tmp "
             + "folders as crop_screenshot's options.path is."
     )]
