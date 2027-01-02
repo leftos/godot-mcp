@@ -210,6 +210,8 @@
 - [ ] GMCP-687 fired: the disabled-button warning can be wrong on Godot 4.8, where such a press may still fire pressed · release vNext
 - [ ] GMCP-688 Scratch user data stays behind when a program a 4.8 game started still holds it at the game's exit · release vNext
 - [ ] GMCP-695 Build: keep the commit sha out of the assemblies of everyday builds
+- [ ] GMCP-720 diff_snapshots: a node a state read left in omitted is reported as removed or added · release vNext
+- [ ] GMCP-721 take_screenshot: a PNG at scale 4 of a large window can pass the 10 s wait · release vNext
 
 ## Docs
 
