@@ -671,7 +671,16 @@ Both engines share a worktree's folder on the builder, so use a worktree per eng
 
   Then run `pwsh run.ps1 install` from the main checkout: the release is the only time the local install is updated.
 
-  Then announce it: send an inbox request (`inbox.ps1 send -To <repo>`) to each repo that registers the `godot` server, listed by `jq -r '.projects | to_entries[] | select(.value.mcpServers["godot"]) | .key' ~/.claude.json` plus any repo whose `.mcp.json` names it, with the version, the version's `### For agents` bullets, and, for a repo whose `godot` entry does not run through the MCP front, the ask that its session put `/mcp` reconnect of the godot server to the user with `AskUserQuestion`.
+  Then announce it, on every release, patches included: send an inbox request (`inbox.ps1 send -To <repo>`) to every Godot repo on this machine. Those are the repos that register the `godot` server and the repos that hold a `project.godot`, this one left out; run this in Git Bash to list them:
+
+  ```bash
+  { jq -rb '.projects | to_entries[] | select(.value.mcpServers["godot"]) | .key' ~/.claude.json | xargs -n1 basename
+    for d in /x/dev/*/; do [ -d "$d.git" ] && [ -n "$(git -C "$d" ls-files '*project.godot')" ] && basename "$d"; done; } | sort -u | rg -vx godot-mcp
+  ```
+
+  The note gives the version, a sentence on what changed and the version's `### For agents` bullets. A repo whose `godot` entry does not run through the MCP front is also asked to have its session put `/mcp` reconnect of the godot server to the user with `AskUserQuestion`.
+
+  The release is not finished until every listed repo's send has printed its request id, and the reply to the user says which repos were told.
 
   On this machine every game repo registers `godot` through claude-config's MCP front (`~/.claude/tools/mcp-front/`): `claude mcp add --scope local godot -e GODOT_PATH=<path> -- uv run --project <home>/.claude/tools/mcp-front python -m mcp_front --watch <install dir>/current -- <install dir>/godot-mcp.exe`.
 
